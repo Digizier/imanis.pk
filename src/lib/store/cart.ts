@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { Product, ProductVariant, CartItem } from '@/types';
+import { Product, ProductVariant, CartItem, CartBundleInfo } from '@/types';
 import { supabase } from '@/lib/supabase/client';
 
 export interface ShippingConfig {
@@ -8,11 +8,21 @@ export interface ShippingConfig {
   shipping_fee: number;
 }
 
+export interface PendingSpinCoupon {
+  code: string;
+  label: string;
+  description: string;
+  expiresAt?: string;
+}
+
 interface CartStore {
   items: CartItem[];
   isOpen: boolean;
   couponCode: string | null;
   discountAmount: number;
+  shippingOverride: number | null;
+  couponGiftLabel: string | null;
+  pendingSpinCoupon: PendingSpinCoupon | null;
   shippingConfig: ShippingConfig;
   setShippingConfig: (config: ShippingConfig) => void;
   loadShippingConfig: () => Promise<ShippingConfig>;
@@ -21,9 +31,15 @@ interface CartStore {
   toggleCart: () => void;
   setIsOpen: (isOpen: boolean) => void;
   addItem: (product: Product, quantity?: number, selectedSize?: string, selectedColor?: string, variant?: ProductVariant) => void;
+  addBundleItem: (product: Product, bundleInfo: CartBundleInfo) => void;
   removeItem: (id?: string) => void;
   updateQuantity: (id?: string, quantity?: number) => void;
-  applyCoupon: (code: string, discount: number) => void;
+  applyCoupon: (
+    code: string,
+    discount: number,
+    options?: { shippingOverride?: number | null; giftLabel?: string | null }
+  ) => void;
+  setPendingSpinCoupon: (prize: PendingSpinCoupon | null) => void;
   removeCoupon: () => void;
   clearCart: () => void;
   getTotalItems: () => number;
@@ -38,6 +54,9 @@ export const useCartStore = create<CartStore>()(
       isOpen: false,
       couponCode: null,
       discountAmount: 0,
+      shippingOverride: null,
+      couponGiftLabel: null,
+      pendingSpinCoupon: null,
       shippingConfig: {
         free_shipping_threshold: 2999,
         shipping_fee: 200,
@@ -102,6 +121,37 @@ export const useCartStore = create<CartStore>()(
         }
       },
 
+      addBundleItem: (product, bundleInfo) => {
+        const items = get().items;
+        const selectionSig = bundleInfo.selections.map((s) => `${s.size}:${s.color || 'Std'}`).join('|');
+        const itemId = `${product.id}-bundle-${bundleInfo.tierQuantity}-${selectionSig}`;
+        const formattedSummary = bundleInfo.selections
+          .map((s) => `#${s.slotIndex}: ${s.size}${s.color && s.color !== 'Standard' ? `/${s.color}` : ''}`)
+          .join(', ');
+
+        const existingIndex = items.findIndex((item) => item.id === itemId);
+        if (existingIndex > -1) {
+          const updatedItems = [...items];
+          updatedItems[existingIndex].quantity += 1;
+          set({ items: updatedItems, isOpen: true });
+        } else {
+          set({
+            items: [
+              ...items,
+              {
+                id: itemId,
+                product,
+                quantity: 1,
+                selectedSize: formattedSummary,
+                selectedColor: `${bundleInfo.tierLabel} (${bundleInfo.discountBadge})`,
+                bundleInfo,
+              },
+            ],
+            isOpen: true,
+          });
+        }
+      },
+
       removeItem: (id) => {
         if (!id) return;
         set({
@@ -120,10 +170,24 @@ export const useCartStore = create<CartStore>()(
         });
       },
 
-      applyCoupon: (code, discount) => set({ couponCode: code, discountAmount: discount }),
-      removeCoupon: () => set({ couponCode: null, discountAmount: 0 }),
+      applyCoupon: (code, discount, options) =>
+        set({
+          couponCode: code,
+          discountAmount: discount,
+          shippingOverride: options?.shippingOverride ?? null,
+          couponGiftLabel: options?.giftLabel ?? null,
+        }),
+      setPendingSpinCoupon: (prize) => set({ pendingSpinCoupon: prize }),
+      removeCoupon: () => set({ couponCode: null, discountAmount: 0, shippingOverride: null, couponGiftLabel: null }),
 
-      clearCart: () => set({ items: [], couponCode: null, discountAmount: 0 }),
+      clearCart: () =>
+        set({
+          items: [],
+          couponCode: null,
+          discountAmount: 0,
+          shippingOverride: null,
+          couponGiftLabel: null,
+        }),
 
       getTotalItems: () => {
         return get().items.reduce((total, item) => total + item.quantity, 0);
@@ -131,7 +195,9 @@ export const useCartStore = create<CartStore>()(
 
       getSubtotal: () => {
         return get().items.reduce((total, item) => {
-          const price = item.variant?.sale_price || item.variant?.price || item.product.sale_price || item.product.regular_price;
+          const price = item.bundleInfo
+            ? item.bundleInfo.bundlePrice
+            : item.variant?.sale_price || item.variant?.price || item.product.sale_price || item.product.regular_price;
           return total + price * item.quantity;
         }, 0);
       },

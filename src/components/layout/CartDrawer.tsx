@@ -19,6 +19,9 @@ export const CartDrawer: React.FC = () => {
     getTotal,
     discountAmount,
     couponCode,
+    shippingOverride,
+    couponGiftLabel,
+    pendingSpinCoupon,
     applyCoupon,
     removeCoupon,
     shippingConfig,
@@ -34,8 +37,13 @@ export const CartDrawer: React.FC = () => {
   const subtotal = getSubtotal();
   const freeShippingThreshold = shippingConfig?.free_shipping_threshold || 2999;
   const standardShippingFee = shippingConfig?.shipping_fee ?? 200;
-  const isFreeShipping = subtotal >= freeShippingThreshold;
-  const currentShippingFee = isFreeShipping ? 0 : standardShippingFee;
+  const thresholdFree = subtotal >= freeShippingThreshold;
+  const baseShippingFee = thresholdFree ? 0 : standardShippingFee;
+  const currentShippingFee =
+    shippingOverride !== null && shippingOverride !== undefined
+      ? Math.min(baseShippingFee, shippingOverride)
+      : baseShippingFee;
+  const isFreeShipping = currentShippingFee === 0;
   const progressPercent = Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100));
   const amountLeftForFreeShipping = Math.max(0, freeShippingThreshold - subtotal);
 
@@ -60,7 +68,10 @@ export const CartDrawer: React.FC = () => {
     setIsApplying(false);
 
     if (result.success && result.code && result.discountAmount !== undefined) {
-      applyCoupon(result.code, result.discountAmount);
+      applyCoupon(result.code, result.discountAmount, {
+        shippingOverride: result.shippingFeeOverride ?? null,
+        giftLabel: result.giftDescription ?? null,
+      });
       setCouponSuccess(result.message);
       setInputCoupon('');
     } else {
@@ -140,8 +151,12 @@ export const CartDrawer: React.FC = () => {
               </div>
             ) : (
               items.map((item, idx) => {
-                const itemPrice = item.variant?.sale_price || item.variant?.price || item.product.sale_price || item.product.regular_price;
-                const originalPrice = item.product.compare_at_price || item.product.regular_price;
+                const itemPrice = item.bundleInfo
+                  ? item.bundleInfo.bundlePrice
+                  : item.variant?.sale_price || item.variant?.price || item.product.sale_price || item.product.regular_price;
+                const originalPrice = item.bundleInfo
+                  ? item.bundleInfo.originalTotal
+                  : item.product.compare_at_price || item.product.regular_price;
                 const itemId = item.id || `${item.product.id}-${item.selectedSize || 'default'}`;
 
                 return (
@@ -169,10 +184,21 @@ export const CartDrawer: React.FC = () => {
                             {item.product.name}
                           </Link>
                         </div>
-                        {(item.selectedSize || item.selectedColor || item.variant) && (
-                          <span className="text-[11px] text-gray-500 block mt-0.5 font-bold">
-                            Size: {item.selectedSize || item.variant?.size || 'Standard'} {item.selectedColor ? `/ ${item.selectedColor}` : ''}
-                          </span>
+                        {item.bundleInfo ? (
+                          <div className="mt-1 space-y-0.5">
+                            <span className="inline-block px-2 py-0.5 rounded-full bg-pink-100 text-[#a63b7e] font-extrabold text-[10px]">
+                              {item.bundleInfo.tierLabel} • {item.bundleInfo.discountBadge}
+                            </span>
+                            <span className="text-[10px] text-gray-600 block font-semibold leading-snug">
+                              {item.selectedSize}
+                            </span>
+                          </div>
+                        ) : (
+                          (item.selectedSize || item.selectedColor || item.variant) && (
+                            <span className="text-[11px] text-gray-500 block mt-0.5 font-bold">
+                              Size: {item.selectedSize || item.variant?.size || 'Standard'} {item.selectedColor ? `/ ${item.selectedColor}` : ''}
+                            </span>
+                          )
                         )}
                       </div>
 
@@ -249,6 +275,25 @@ export const CartDrawer: React.FC = () => {
                 </div>
               )}
 
+              {/* Pending Spin & Win Prize Banner */}
+              {pendingSpinCoupon && !couponCode && (
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-2xl flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <span className="font-extrabold text-amber-900 block truncate">
+                      🎁 Spin Prize: {pendingSpinCoupon.label}
+                    </span>
+                    <span className="text-[10px] font-mono text-amber-700">Code: {pendingSpinCoupon.code}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => handleApplyCoupon(e, pendingSpinCoupon.code)}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-[11px] shrink-0 transition"
+                  >
+                    Apply Prize
+                  </button>
+                </div>
+              )}
+
               {/* Coupon Input Form */}
               <form onSubmit={(e) => handleApplyCoupon(e)} className="flex gap-2">
                 <input
@@ -294,10 +339,16 @@ export const CartDrawer: React.FC = () => {
                     <span>- Rs. {discountAmount.toLocaleString()}</span>
                   </div>
                 )}
+                {couponGiftLabel && (
+                  <div className="flex justify-between text-pink-700 font-bold">
+                    <span>Free Spin Gift:</span>
+                    <span>🎁 {couponGiftLabel}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-gray-600">
                   <span>Estimated Shipping:</span>
                   <span className="font-bold text-gray-900">
-                    {isFreeShipping ? 'FREE' : `Rs. ${standardShippingFee.toLocaleString()}`}
+                    {isFreeShipping ? 'FREE' : `Rs. ${currentShippingFee.toLocaleString()}`}
                   </span>
                 </div>
                 <div className="flex justify-between text-base font-extrabold text-gray-900 pt-2 border-t border-gray-100">

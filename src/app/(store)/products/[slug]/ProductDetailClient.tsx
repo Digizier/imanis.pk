@@ -3,13 +3,19 @@
 import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ShoppingBag, Heart, ShieldCheck, Truck, RotateCcw, Ruler, CheckCircle2, MessageCircle, ChevronRight, ChevronLeft, X } from 'lucide-react';
-import { Product } from '@/types';
+import { useRouter } from 'next/navigation';
+import { ShoppingBag, Heart, ShieldCheck, Truck, RotateCcw, Ruler, CheckCircle2, MessageCircle, ChevronRight, ChevronLeft, X, Zap } from 'lucide-react';
+import { Product, QuantityDiscountTier } from '@/types';
 import { useCartStore } from '@/lib/store/cart';
 import { useWishlistStore } from '@/lib/store/wishlist';
 import { ProductCard } from '@/components/storefront/ProductCard';
 import { getProductReviewData } from '@/lib/reviews';
 import { trackMetaEvent } from '@/components/analytics/MetaPixel';
+import {
+  parseActiveQuantityTiers,
+  calculateTierBundlePricing,
+  formatTierBadge,
+} from '@/lib/quantityDiscounts';
 
 interface ProductDetailClientProps {
   product: Product;
@@ -17,7 +23,8 @@ interface ProductDetailClientProps {
 }
 
 export const ProductDetailClient: React.FC<ProductDetailClientProps> = ({ product, relatedProducts }) => {
-  const { addItem } = useCartStore();
+  const router = useRouter();
+  const { addItem, addBundleItem } = useCartStore();
   const { toggleWishlist, isInWishlist } = useWishlistStore();
   const isWishlisted = isInWishlist(product.id);
 
@@ -221,15 +228,105 @@ export const ProductDetailClient: React.FC<ProductDetailClientProps> = ({ produc
   const [showSizeGuide, setShowSizeGuide] = useState(false);
   const [addedToast, setAddedToast] = useState(false);
 
-  // Auto-sync selectedColor when selectedSize changes
+  // Bundle & Save Multi-Quantity Tiers (Only active if enabled in Admin Panel)
+  const activeQuantityTiers = React.useMemo(() => parseActiveQuantityTiers(product), [product]);
+  const hasQuantityTiers = activeQuantityTiers.length > 0;
+  const maxTierQuantity = React.useMemo(
+    () => activeQuantityTiers.reduce((m, t) => Math.max(m, t.quantity), 1),
+    [activeQuantityTiers]
+  );
+
+  // All unique colors available across product variants (for per-slot bundle mix-and-match)
+  const allAvailableColors = React.useMemo(() => {
+    const raw = activeVariants.flatMap((v) =>
+      v.color ? v.color.split(',').map((c) => c.trim()).filter(Boolean) : []
+    );
+    return Array.from(new Set(raw)).filter((c) => c.toLowerCase() !== 'standard');
+  }, [activeVariants]);
+
+  const [selectedBundleQty, setSelectedBundleQty] = useState<number>(1);
+  const [bundleSlots, setBundleSlots] = useState<Array<{ size: string; color: string }>>(() =>
+    Array.from({ length: Math.max(1, maxTierQuantity) }, () => ({
+      size: sizesToRender[0] || 'M',
+      color: availableColorsForSelectedSize[0] || '',
+    }))
+  );
+
+  // Helper to resolve unit price for a specific (size, color) slot
+  const getVariantUnitPrice = React.useCallback(
+    (sizeVal: string, colorVal: string) => {
+      const matched =
+        activeVariants.find(
+          (v) =>
+            (v.size === sizeVal || !v.size) &&
+            (v.color === colorVal || (v.color && colorVal && v.color.includes(colorVal)) || !colorVal || !v.color)
+        ) ||
+        activeVariants.find((v) => v.size === sizeVal) ||
+        activeVariants[0];
+
+      if (matched && typeof matched.sale_price === 'number' && matched.sale_price > 0) {
+        return matched.sale_price;
+      }
+      return product.sale_price ?? product.regular_price;
+    },
+    [activeVariants, product.sale_price, product.regular_price]
+  );
+
+  const getColorsForSize = React.useCallback(
+    (sizeVal: string) => {
+      const matched = activeVariants.filter((v) => v.size === sizeVal || (!v.size && !sizeVal));
+      const pool = matched.length > 0 ? matched : activeVariants;
+      const cols = Array.from(
+        new Set(
+          pool.flatMap((v) => (v.color ? v.color.split(',').map((c) => c.trim()).filter(Boolean) : []))
+        )
+      ).filter((c) => c.toLowerCase() !== 'standard');
+      return cols.length > 0 ? cols : allAvailableColors;
+    },
+    [activeVariants, allAvailableColors]
+  );
+
+  const updateBundleSlot = (idx: number, patch: Partial<{ size: string; color: string }>) => {
+    setBundleSlots((prev) => {
+      const copy = [...prev];
+      const current = copy[idx] || { size: selectedSize, color: selectedColor };
+      const nextSize = patch.size ?? current.size;
+      let nextColor = patch.color ?? current.color;
+      if (patch.size !== undefined) {
+        const validCols = getColorsForSize(nextSize);
+        if (validCols.length > 0 && !validCols.includes(nextColor)) {
+          nextColor = validCols[0];
+        }
+      }
+      copy[idx] = { size: nextSize, color: nextColor };
+      return copy;
+    });
+
+    if (idx === 0) {
+      if (patch.size !== undefined) setSelectedSize(patch.size);
+      if (patch.color !== undefined) setSelectedColor(patch.color);
+    }
+  };
+
+  // Auto-sync selectedColor & slot #1 when selectedSize changes
   React.useEffect(() => {
+    let nextCol = selectedColor;
     if (availableColorsForSelectedSize.length > 0) {
       if (!availableColorsForSelectedSize.includes(selectedColor)) {
-        setSelectedColor(availableColorsForSelectedSize[0]);
+        nextCol = availableColorsForSelectedSize[0];
+        setSelectedColor(nextCol);
       }
     } else {
+      nextCol = '';
       setSelectedColor('');
     }
+    setBundleSlots((prev) => {
+      const copy = [...prev];
+      if (copy.length > 0) {
+        copy[0] = { size: selectedSize, color: nextCol };
+      }
+      return copy;
+    });
   }, [selectedSize, availableColorsForSelectedSize]);
 
   // Find currently selected variant to extract exact price & stock
@@ -264,9 +361,55 @@ export const ProductDetailClient: React.FC<ProductDetailClientProps> = ({ produc
     });
   }, [product.id, product.name, product.sku, displaySalePrice]);
 
-  const handleAddToCart = () => {
+  const activeSelectedTier: QuantityDiscountTier | undefined = hasQuantityTiers && selectedBundleQty >= 2
+    ? activeQuantityTiers.find((t) => t.quantity === selectedBundleQty)
+    : undefined;
+
+  const activeBundlePricing = React.useMemo(() => {
+    if (!activeSelectedTier) return null;
+    const selections = Array.from({ length: activeSelectedTier.quantity }, (_, i) => {
+      const slot = bundleSlots[i] || { size: selectedSize, color: selectedColor };
+      return {
+        slotIndex: i + 1,
+        size: slot.size,
+        color: slot.color || 'Standard',
+        unitPrice: getVariantUnitPrice(slot.size, slot.color),
+      };
+    });
+    const rawSum = selections.reduce((sum, s) => sum + s.unitPrice, 0);
+    const pricing = calculateTierBundlePricing(rawSum, activeSelectedTier);
+    return {
+      tier: activeSelectedTier,
+      selections,
+      ...pricing,
+    };
+  }, [activeSelectedTier, bundleSlots, selectedSize, selectedColor, getVariantUnitPrice]);
+
+  const addSelectionToCart = () => {
+    if (activeBundlePricing) {
+      const { tier, selections, originalTotal, finalPrice } = activeBundlePricing;
+      addBundleItem(product, {
+        tierQuantity: tier.quantity,
+        tierLabel: `Buy ${tier.quantity} Bundle`,
+        discountBadge: formatTierBadge(tier),
+        originalTotal,
+        bundlePrice: finalPrice,
+        selections,
+      });
+
+      trackMetaEvent('AddToCart', {
+        content_name: product.name,
+        content_ids: [product.sku || product.id],
+        content_type: 'product',
+        value: finalPrice,
+        currency: 'PKR',
+        num_items: tier.quantity,
+      });
+      return;
+    }
+
     addItem(product, quantity, selectedSize, selectedColor, currentVariant);
-    
+
     // Track Meta Pixel AddToCart Event
     trackMetaEvent('AddToCart', {
       content_name: product.name,
@@ -276,18 +419,35 @@ export const ProductDetailClient: React.FC<ProductDetailClientProps> = ({ produc
       currency: 'PKR',
       num_items: quantity,
     });
+  };
 
+  const handleAddToCart = () => {
+    addSelectionToCart();
     setAddedToast(true);
     setTimeout(() => setAddedToast(false), 3000);
   };
 
+  const handleBuyItNow = () => {
+    addSelectionToCart();
+    router.push('/checkout');
+  };
+
   const whatsappMessage = encodeURIComponent(
-    `Assalam-o-Alaikum Imani's! I want to order:\n` +
-    `Product: ${product.name}\n` +
-    `Size: ${selectedSize}\n` +
-    `Color: ${selectedColor || 'Standard'}\n` +
-    `Price: Rs. ${displaySalePrice}\n` +
-    `Link: ${typeof window !== 'undefined' ? window.location.href : ''}`
+    activeBundlePricing
+      ? `Assalam-o-Alaikum Imani's! I want to order Bundle:\n` +
+        `Product: ${product.name}\n` +
+        `Offer: Buy ${activeBundlePricing.tier.quantity} (${formatTierBadge(activeBundlePricing.tier)})\n` +
+        `Items: ${activeBundlePricing.selections
+          .map((s) => `#${s.slotIndex} ${s.size}${s.color && s.color !== 'Standard' ? `/${s.color}` : ''}`)
+          .join(', ')}\n` +
+        `Bundle Price: Rs. ${activeBundlePricing.finalPrice.toLocaleString()}\n` +
+        `Link: ${typeof window !== 'undefined' ? window.location.href : ''}`
+      : `Assalam-o-Alaikum Imani's! I want to order:\n` +
+        `Product: ${product.name}\n` +
+        `Size: ${selectedSize}\n` +
+        `Color: ${selectedColor || 'Standard'}\n` +
+        `Price: Rs. ${displaySalePrice}\n` +
+        `Link: ${typeof window !== 'undefined' ? window.location.href : ''}`
   );
 
   return (
@@ -534,54 +694,272 @@ export const ProductDetailClient: React.FC<ProductDetailClientProps> = ({ produc
               </div>
             )}
 
-            {/* Quantity Selector & Stock Indicator */}
-            <div className="flex items-center justify-between pt-2">
-              <div className="flex items-center gap-3">
-                <label className="text-[11px] sm:text-xs font-bold text-gray-700 uppercase tracking-wider">
-                  Quantity
-                </label>
-                <div className="flex items-center border border-gray-300 rounded-xl bg-white shadow-2xs">
-                  <button
-                    type="button"
-                    onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                    className="w-9 h-9 text-gray-600 font-bold hover:bg-gray-100 rounded-l-xl active:bg-gray-200"
-                  >
-                    -
-                  </button>
-                  <span className="w-10 text-center text-xs font-extrabold text-gray-900">
-                    {quantity}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setQuantity(quantity + 1)}
-                    className="w-9 h-9 text-gray-600 font-bold hover:bg-gray-100 rounded-r-xl active:bg-gray-200"
-                  >
-                    +
-                  </button>
+            {/* Conditional: Bundle & Save Quantity Tiers OR Standard Single Stepper */}
+            {hasQuantityTiers ? (
+              <div className="space-y-3 pt-2" data-testid="bundle-tiers-section">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] sm:text-xs font-extrabold text-gray-900 uppercase tracking-wider">
+                    Bundle &amp; Save More
+                  </label>
+                  {displayStock > 0 ? (
+                    <span className="text-green-700 font-bold text-[11px] flex items-center gap-1 bg-green-50 px-2.5 py-0.5 rounded-lg border border-green-200/60">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-green-600" /> In Stock ({displayStock} left)
+                    </span>
+                  ) : (
+                    <span className="text-red-600 font-bold text-[11px] bg-red-50 px-2.5 py-0.5 rounded-lg border border-red-200/60">
+                      Out of Stock
+                    </span>
+                  )}
+                </div>
+
+                {/* Buy 1 Option Card */}
+                <div
+                  onClick={() => setSelectedBundleQty(1)}
+                  className={`rounded-2xl border-2 p-3.5 sm:p-4 cursor-pointer transition-all ${
+                    selectedBundleQty === 1
+                      ? 'border-[#a63b7e] bg-pink-50/35 ring-2 ring-pink-100 shadow-xs'
+                      : 'border-gray-200 bg-white hover:border-gray-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                          selectedBundleQty === 1 ? 'border-[#a63b7e]' : 'border-gray-400'
+                        }`}
+                      >
+                        {selectedBundleQty === 1 && <span className="w-2 h-2 rounded-full bg-[#a63b7e]" />}
+                      </span>
+                      <span className="font-extrabold text-sm text-gray-900">Buy 1</span>
+                    </div>
+
+                    <div className="text-right">
+                      <span className="font-extrabold text-sm sm:text-base text-gray-900">
+                        Rs. {displaySalePrice.toLocaleString()}
+                      </span>
+                      {displayRegularPrice > displaySalePrice && (
+                        <span className="text-[11px] text-gray-400 line-through block">
+                          Rs. {displayRegularPrice.toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {selectedBundleQty === 1 && (
+                    <div
+                      className="mt-3 pt-2.5 border-t border-pink-100/80 space-y-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">
+                        {allAvailableColors.length > 0 ? 'Color, Size' : 'Size'}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-bold text-gray-500 w-6">#1</span>
+                        {allAvailableColors.length > 0 && (
+                          <select
+                            aria-label="Item 1 Color"
+                            value={selectedColor}
+                            onChange={(e) => updateBundleSlot(0, { color: e.target.value })}
+                            className="px-2.5 py-1.5 border border-gray-300 rounded-xl bg-white font-bold text-gray-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#a63b7e]"
+                          >
+                            {getColorsForSize(selectedSize).map((col) => (
+                              <option key={col} value={col}>
+                                {col}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <select
+                          aria-label="Item 1 Size"
+                          value={selectedSize}
+                          onChange={(e) => updateBundleSlot(0, { size: e.target.value })}
+                          className="px-2.5 py-1.5 border border-gray-300 rounded-xl bg-white font-bold text-gray-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#a63b7e]"
+                        >
+                          {sizesToRender.map((sz) => (
+                            <option key={sz} value={sz}>
+                              {sz}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Buy 2, 3, 4, 5... Tier Cards */}
+                {activeQuantityTiers.map((tier) => {
+                  const isSelected = selectedBundleQty === tier.quantity;
+                  const slotItems = Array.from({ length: tier.quantity }, (_, i) => {
+                    const slot = bundleSlots[i] || { size: selectedSize, color: selectedColor };
+                    return {
+                      slot,
+                      unitPrice: getVariantUnitPrice(slot.size, slot.color),
+                    };
+                  });
+                  const origSum = slotItems.reduce((acc, s) => acc + s.unitPrice, 0);
+                  const { finalPrice } = calculateTierBundlePricing(origSum, tier);
+                  const badgeStr = formatTierBadge(tier);
+
+                  return (
+                    <div
+                      key={tier.id}
+                      onClick={() => setSelectedBundleQty(tier.quantity)}
+                      className={`relative rounded-2xl border-2 p-3.5 sm:p-4 cursor-pointer transition-all ${
+                        isSelected
+                          ? 'border-[#a63b7e] bg-pink-50/35 ring-2 ring-pink-100 shadow-xs'
+                          : 'border-gray-200 bg-white hover:border-gray-300'
+                      }`}
+                    >
+                      {/* Optional Top-Right Ribbon Badge (e.g. Best Value) */}
+                      {tier.badge_text && (
+                        <span className="absolute -top-2.5 right-3 px-2.5 py-0.5 rounded-md bg-gray-900 text-white text-[10px] font-extrabold tracking-wide shadow-sm">
+                          {tier.badge_text}
+                        </span>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <span
+                            className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                              isSelected ? 'border-[#a63b7e]' : 'border-gray-400'
+                            }`}
+                          >
+                            {isSelected && <span className="w-2 h-2 rounded-full bg-[#a63b7e]" />}
+                          </span>
+                          <span className="font-extrabold text-sm text-gray-900">Buy {tier.quantity}</span>
+                          <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-[#a63b7e] border border-pink-200 font-extrabold text-[10px] uppercase">
+                            {badgeStr}
+                          </span>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <span className="font-extrabold text-sm sm:text-base text-gray-900 block">
+                            Rs. {finalPrice.toLocaleString()}
+                          </span>
+                          <span className="text-[11px] text-gray-400 line-through block">
+                            Rs. {origSum.toLocaleString()}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Expanded Mix & Match Dropdowns (#1 .. #N) */}
+                      {isSelected && (
+                        <div
+                          className="mt-3 pt-2.5 border-t border-pink-100/80 space-y-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">
+                            {allAvailableColors.length > 0 ? 'Choose Color & Size for each piece' : 'Choose Size for each piece'}
+                          </span>
+                          {Array.from({ length: tier.quantity }, (_, slotIdx) => {
+                            const slot = bundleSlots[slotIdx] || { size: selectedSize, color: selectedColor };
+                            const slotColors = getColorsForSize(slot.size);
+
+                            return (
+                              <div key={slotIdx} className="flex flex-wrap items-center gap-2 text-xs">
+                                <span className="font-extrabold text-gray-500 w-6">#{slotIdx + 1}</span>
+                                {slotColors.length > 0 && (
+                                  <select
+                                    aria-label={`Item ${slotIdx + 1} Color`}
+                                    value={slot.color}
+                                    onChange={(e) => updateBundleSlot(slotIdx, { color: e.target.value })}
+                                    className="px-2.5 py-1.5 border border-gray-300 rounded-xl bg-white font-bold text-gray-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#a63b7e]"
+                                  >
+                                    {slotColors.map((col) => (
+                                      <option key={col} value={col}>
+                                        {col}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                                <select
+                                  aria-label={`Item ${slotIdx + 1} Size`}
+                                  value={slot.size}
+                                  onChange={(e) => updateBundleSlot(slotIdx, { size: e.target.value })}
+                                  className="px-2.5 py-1.5 border border-gray-300 rounded-xl bg-white font-bold text-gray-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#a63b7e]"
+                                >
+                                  {sizesToRender.map((sz) => (
+                                    <option key={sz} value={sz}>
+                                      {sz}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              /* Standard Quantity Selector & Stock Indicator (shown when quantity discounts are OFF) */
+              <div className="flex items-center justify-between pt-2">
+                <div className="flex items-center gap-3">
+                  <label className="text-[11px] sm:text-xs font-bold text-gray-700 uppercase tracking-wider">
+                    Quantity
+                  </label>
+                  <div className="flex items-center border border-gray-300 rounded-xl bg-white shadow-2xs">
+                    <button
+                      type="button"
+                      onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                      className="w-9 h-9 text-gray-600 font-bold hover:bg-gray-100 rounded-l-xl active:bg-gray-200"
+                    >
+                      -
+                    </button>
+                    <span className="w-10 text-center text-xs font-extrabold text-gray-900">
+                      {quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQuantity(quantity + 1)}
+                      className="w-9 h-9 text-gray-600 font-bold hover:bg-gray-100 rounded-r-xl active:bg-gray-200"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
+                <div className="text-right">
+                  {displayStock > 0 ? (
+                    <span className="text-green-700 font-bold text-xs flex items-center gap-1 bg-green-50 px-2.5 py-1 rounded-lg border border-green-200/60">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-green-600" /> In Stock ({displayStock} left)
+                    </span>
+                  ) : (
+                    <span className="text-red-600 font-bold text-xs bg-red-50 px-2.5 py-1 rounded-lg border border-red-200/60">
+                      Out of Stock
+                    </span>
+                  )}
                 </div>
               </div>
-
-              <div className="text-right">
-                {displayStock > 0 ? (
-                  <span className="text-green-700 font-bold text-xs flex items-center gap-1 bg-green-50 px-2.5 py-1 rounded-lg border border-green-200/60">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-green-600" /> In Stock ({displayStock} left)
-                  </span>
-                ) : (
-                  <span className="text-red-600 font-bold text-xs bg-red-50 px-2.5 py-1 rounded-lg border border-red-200/60">
-                    Out of Stock
-                  </span>
-                )}
-              </div>
-            </div>
+            )}
 
             {/* Add to Cart & Buy Actions (Touch-friendly Equal Height Buttons) */}
             <div className="space-y-2.5 pt-3">
               <button
+                type="button"
                 onClick={handleAddToCart}
                 className="w-full bg-[#a63b7e] hover:bg-[#872b64] text-white py-3.5 rounded-2xl font-extrabold text-xs sm:text-sm shadow-md shadow-pink-200/80 transition flex items-center justify-center gap-2 active:scale-98"
               >
-                <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" /> Add to Shopping Bag
+                <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" />{' '}
+                {activeBundlePricing
+                  ? `Add ${activeBundlePricing.tier.quantity} Items to Bag — Rs. ${activeBundlePricing.finalPrice.toLocaleString()}`
+                  : 'Add to Shopping Bag'}
               </button>
+
+              {hasQuantityTiers && (
+                <button
+                  type="button"
+                  onClick={handleBuyItNow}
+                  className="w-full bg-gray-900 hover:bg-black text-white py-3.5 rounded-2xl font-extrabold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 active:scale-98"
+                >
+                  <Zap className="w-4 h-4 text-amber-400" />{' '}
+                  {activeBundlePricing
+                    ? `Buy Bundle Now — Rs. ${activeBundlePricing.finalPrice.toLocaleString()}`
+                    : `Buy It Now — Rs. ${displaySalePrice.toLocaleString()}`}
+                </button>
+              )}
 
               <a
                 href={`https://wa.me/923121222333?text=${whatsappMessage}`}

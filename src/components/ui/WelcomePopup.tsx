@@ -17,18 +17,20 @@ interface PopupSettings {
   frequency_days: number;
 }
 
-export default function WelcomePopup() {
+export default function WelcomePopup({ initialSettings }: { initialSettings?: PopupSettings }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [settings, setSettings] = useState<PopupSettings>({
-    is_enabled: true,
-    delay_seconds: 2,
-    headline: 'Get Exclusive Discounts on Your First Order!',
-    description: 'Subscribe to unlock instant public promo coupons, secret deal alerts & VIP offers!',
-    button_text: 'Unlock Promo Coupons 🎉',
-    discount_badge_text: 'Welcome Offer',
-    require_whatsapp: false,
-    frequency_days: 1,
-  });
+  const [settings, setSettings] = useState<PopupSettings>(
+    initialSettings || {
+      is_enabled: true,
+      delay_seconds: 2,
+      headline: 'Get Exclusive Discounts on Your First Order!',
+      description: 'Subscribe to unlock instant public promo coupons, secret deal alerts & VIP offers!',
+      button_text: 'Unlock Promo Coupons 🎉',
+      discount_badge_text: 'Welcome Offer',
+      require_whatsapp: false,
+      frequency_days: 1,
+    }
+  );
 
   const [email, setEmail] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
@@ -39,13 +41,19 @@ export default function WelcomePopup() {
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
     const fetchSettingsAndCheck = async () => {
-      // 1. Fetch popup settings from Supabase
-      const { data } = await supabase
-        .from('popup_settings')
-        .select('*')
-        .eq('id', 'default')
-        .single();
+      let data = initialSettings;
+      if (!data) {
+        // Fallback fetch if rendered directly without PopupManager
+        const res = await supabase
+          .from('popup_settings')
+          .select('*')
+          .eq('id', 'default')
+          .single();
+        data = res.data || undefined;
+      }
 
       if (data) {
         setSettings(data);
@@ -67,15 +75,17 @@ export default function WelcomePopup() {
 
       // 3. Trigger Popup after delay
       const delay = (data?.delay_seconds ?? 2) * 1000;
-      const timer = setTimeout(() => {
+      timer = setTimeout(() => {
         setIsOpen(true);
       }, delay);
-
-      return () => clearTimeout(timer);
     };
 
     fetchSettingsAndCheck();
-  }, []);
+
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [initialSettings]);
 
   const handleClose = () => {
     setIsOpen(false);

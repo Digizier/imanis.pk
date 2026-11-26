@@ -5,8 +5,10 @@ import { useRouter, useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import { triggerRevalidate } from '@/lib/revalidate';
 import { uploadImageToSupabase } from '@/lib/supabase/storage';
-import { Category, Product, ProductVariant } from '@/types';
+import { Category, Product, ProductVariant, QuantityDiscountTier } from '@/types';
 import { ArrowLeft, Save, Upload, Plus, Trash2, CheckCircle2, AlertCircle, Ruler, FolderTree } from 'lucide-react';
+import QuantityDiscountsBuilder from '@/components/admin/QuantityDiscountsBuilder';
+import { DEFAULT_QUANTITY_TIERS, sanitizeTiersForSave } from '@/lib/quantityDiscounts';
 
 interface CustomVariant {
   id?: string;
@@ -64,6 +66,8 @@ export default function EditProductPage() {
     'Shoulder',
   ]);
   const [sizeMeasurements, setSizeMeasurements] = useState<SizeMeasurementRow[]>([]);
+  const [enableQuantityDiscounts, setEnableQuantityDiscounts] = useState<boolean>(false);
+  const [quantityTiers, setQuantityTiers] = useState<QuantityDiscountTier[]>(DEFAULT_QUANTITY_TIERS);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -105,6 +109,20 @@ export default function EditProductPage() {
 
       setMainImage(prod.main_image || '');
       setGalleryImages(prod.gallery_images || []);
+
+      // Load Bundle & Save Quantity Discounts
+      setEnableQuantityDiscounts(Boolean(prod.quantity_discounts_enabled));
+      let loadedTiers: QuantityDiscountTier[] = [];
+      if (Array.isArray(prod.quantity_discounts)) {
+        loadedTiers = prod.quantity_discounts;
+      } else if (typeof prod.quantity_discounts === 'string') {
+        try {
+          loadedTiers = JSON.parse(prod.quantity_discounts);
+        } catch {
+          loadedTiers = [];
+        }
+      }
+      setQuantityTiers(loadedTiers.length > 0 ? loadedTiers : DEFAULT_QUANTITY_TIERS);
 
       // Parse Size Guide (Structured JSON or Legacy String)
       if (prod.size_guide) {
@@ -265,6 +283,8 @@ export default function EditProductPage() {
           short_description: formData.shortDescription,
           full_description: formData.fullDescription,
           size_guide: formattedSizeGuide,
+          quantity_discounts_enabled: enableQuantityDiscounts,
+          quantity_discounts: sanitizeTiersForSave(quantityTiers),
           category_id: formData.categoryId || null,
           brand: formData.brand,
           sku: formData.sku,
@@ -360,7 +380,7 @@ export default function EditProductPage() {
         console.warn('Auto catalog sync note:', catalogSyncErr);
       }
 
-      triggerRevalidate(['/', '/shop', `/products/${formData.slug}`]);
+      await triggerRevalidate(['/', '/shop', `/products/${formData.slug}`]);
 
       setStatusMsg({ type: 'success', text: 'Product updated successfully in Supabase & Meta Catalog!' });
       setTimeout(() => {
@@ -765,9 +785,18 @@ export default function EditProductPage() {
           )}
         </div>
 
-        {/* 5. Promotional Badges & Submit */}
+        {/* 5. Bundle & Save Multi-Quantity Discounts */}
+        <QuantityDiscountsBuilder
+          enabled={enableQuantityDiscounts}
+          setEnabled={setEnableQuantityDiscounts}
+          tiers={quantityTiers}
+          setTiers={setQuantityTiers}
+          baseUnitPrice={parseFloat(formData.salePrice) || parseFloat(formData.regularPrice) || 0}
+        />
+
+        {/* 6. Promotional Badges & Submit */}
         <div className="bg-white p-6 rounded-3xl border border-gray-200 shadow-xs space-y-4">
-          <h3 className="font-bold text-sm text-gray-900 font-serif">5. Promotional Badges & Tags</h3>
+          <h3 className="font-bold text-sm text-gray-900 font-serif">6. Promotional Badges &amp; Tags</h3>
 
           <div className="flex flex-wrap gap-4 font-semibold text-gray-700">
             <label className="flex items-center gap-2 cursor-pointer">

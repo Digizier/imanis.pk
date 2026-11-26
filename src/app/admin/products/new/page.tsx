@@ -5,8 +5,10 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import { triggerRevalidate } from '@/lib/revalidate';
 import { uploadImageToSupabase } from '@/lib/supabase/storage';
-import { Category } from '@/types';
+import { Category, QuantityDiscountTier } from '@/types';
 import { ArrowLeft, Save, Upload, Plus, Trash2, CheckCircle2, AlertCircle, Ruler, FolderTree } from 'lucide-react';
+import QuantityDiscountsBuilder from '@/components/admin/QuantityDiscountsBuilder';
+import { DEFAULT_QUANTITY_TIERS, sanitizeTiersForSave } from '@/lib/quantityDiscounts';
 
 interface CustomVariant {
   size: string;
@@ -70,6 +72,10 @@ export default function AddProductPage() {
     { col0: 'M', col1: '40"', col2: '28"', col3: '18"' },
     { col0: 'L', col1: '44"', col2: '29"', col3: '19"' },
   ]);
+
+  // Bundle & Save Multi-Quantity Discounts State
+  const [enableQuantityDiscounts, setEnableQuantityDiscounts] = useState<boolean>(false);
+  const [quantityTiers, setQuantityTiers] = useState<QuantityDiscountTier[]>(DEFAULT_QUANTITY_TIERS);
 
   useEffect(() => {
     const fetchCategories = async () => {
@@ -172,6 +178,8 @@ export default function AddProductPage() {
           short_description: formData.shortDescription,
           full_description: formData.fullDescription,
           size_guide: formattedSizeGuide,
+          quantity_discounts_enabled: enableQuantityDiscounts,
+          quantity_discounts: sanitizeTiersForSave(quantityTiers),
           category_id: formData.categoryId || null,
           brand: formData.brand,
           sku: productSku,
@@ -269,7 +277,7 @@ export default function AddProductPage() {
         }
       }
 
-      triggerRevalidate(['/', '/shop', `/products/${newProduct?.slug || formData.slug}`]);
+      await triggerRevalidate(['/', '/shop', `/products/${newProduct?.slug || formData.slug}`]);
 
       setStatusMsg({ type: 'success', text: 'Product created and published to Supabase live store & Meta Catalog!' });
       setTimeout(() => {
@@ -673,9 +681,18 @@ export default function AddProductPage() {
           )}
         </div>
 
-        {/* 5. Promotional Badges & Submit */}
+        {/* 5. Bundle & Save Multi-Quantity Discounts */}
+        <QuantityDiscountsBuilder
+          enabled={enableQuantityDiscounts}
+          setEnabled={setEnableQuantityDiscounts}
+          tiers={quantityTiers}
+          setTiers={setQuantityTiers}
+          baseUnitPrice={parseFloat(formData.salePrice) || parseFloat(formData.regularPrice) || 0}
+        />
+
+        {/* 6. Promotional Badges & Submit */}
         <div className="bg-white p-6 rounded-3xl border border-gray-200 shadow-xs space-y-4">
-          <h3 className="font-bold text-sm text-gray-900 font-serif">5. Promotional Badges & Tags</h3>
+          <h3 className="font-bold text-sm text-gray-900 font-serif">6. Promotional Badges &amp; Tags</h3>
 
           <div className="flex flex-wrap gap-4 font-semibold text-gray-700">
             <label className="flex items-center gap-2 cursor-pointer">

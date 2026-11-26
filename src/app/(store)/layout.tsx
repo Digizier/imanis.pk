@@ -3,7 +3,7 @@ import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
 import { WhatsAppFloat } from '@/components/layout/WhatsAppFloat';
 import PageLoader from '@/components/ui/PageLoader';
-import WelcomePopup from '@/components/ui/WelcomePopup';
+import PopupManager from '@/components/ui/PopupManager';
 import { supabase, fetchWithCache } from '@/lib/supabase/client';
 
 export default async function StoreLayout({
@@ -32,7 +32,7 @@ export default async function StoreLayout({
   return (
     <div className="min-h-screen flex flex-col bg-white">
       <PageLoader />
-      <WelcomePopup />
+      <PopupManager />
       <Header categories={categories || []} collections={collections || []} />
       <main className="flex-1">{children}</main>
       <Footer />

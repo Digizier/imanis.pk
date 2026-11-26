@@ -36,6 +36,15 @@ export interface Collection {
   badge_color?: string;
 }
 
+export interface QuantityDiscountTier {
+  id: string;
+  quantity: number;
+  discount_type: 'percentage' | 'fixed_amount';
+  discount_value: number;
+  badge_text?: string;
+  is_active: boolean;
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -43,6 +52,8 @@ export interface Product {
   short_description?: string;
   full_description?: string;
   size_guide?: string;
+  quantity_discounts_enabled?: boolean;
+  quantity_discounts?: QuantityDiscountTier[];
   brand: string;
   sku?: string;
   barcode?: string;
@@ -143,6 +154,22 @@ export interface Review {
   created_at: string;
 }
 
+export interface CartBundleSelection {
+  slotIndex: number;
+  size: string;
+  color: string;
+  unitPrice: number;
+}
+
+export interface CartBundleInfo {
+  tierQuantity: number;
+  tierLabel: string;
+  discountBadge: string;
+  originalTotal: number;
+  bundlePrice: number;
+  selections: CartBundleSelection[];
+}
+
 export interface CartItem {
   id?: string;
   product: Product;
@@ -151,6 +178,7 @@ export interface CartItem {
   selectedVariant?: string;
   selectedSize?: string;
   selectedColor?: string;
+  bundleInfo?: CartBundleInfo;
 }
 
 export interface HomepageSection {

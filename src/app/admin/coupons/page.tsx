@@ -21,7 +21,7 @@ import {
 export interface CouponItem {
   id: string;
   code: string;
-  discount_type: 'percentage' | 'fixed_amount';
+  discount_type: 'percentage' | 'fixed_amount' | 'free_shipping' | 'flat_shipping' | 'free_gift';
   discount_value: number;
   min_spend: number;
   max_discount?: number | null;
@@ -30,6 +30,7 @@ export interface CouponItem {
   is_active: boolean;
   is_public: boolean;
   description?: string | null;
+  gift_label?: string | null;
   valid_from?: string | null;
   valid_until?: string | null;
 }
@@ -55,7 +56,7 @@ export default function AdminCouponsPage() {
   // Form State
   const [formData, setFormData] = useState({
     code: '',
-    discount_type: 'percentage' as 'percentage' | 'fixed_amount',
+    discount_type: 'percentage' as CouponItem['discount_type'],
     discount_value: 10,
     min_spend: 1000,
     max_discount: '',
@@ -280,6 +281,12 @@ export default function AdminCouponsPage() {
                             <Percent className="w-3.5 h-3.5 text-purple-600" />
                             {coupon.discount_value}% OFF
                           </>
+                        ) : coupon.discount_type === 'free_shipping' ? (
+                          <span className="text-emerald-700">🚚 FREE Delivery</span>
+                        ) : coupon.discount_type === 'flat_shipping' ? (
+                          <span className="text-blue-700">🚚 Flat Rs. {coupon.discount_value} Delivery</span>
+                        ) : coupon.discount_type === 'free_gift' ? (
+                          <span className="text-[#a63b7e]">🎁 {coupon.gift_label || 'Free Gift'}</span>
                         ) : (
                           <>
                             <Coins className="w-3.5 h-3.5 text-emerald-600" />
@@ -382,12 +389,15 @@ export default function AdminCouponsPage() {
                   <select
                     value={formData.discount_type}
                     onChange={(e) =>
-                      setFormData({ ...formData, discount_type: e.target.value as 'percentage' | 'fixed_amount' })
+                      setFormData({ ...formData, discount_type: e.target.value as CouponItem['discount_type'] })
                     }
                     className="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white font-bold"
                   >
                     <option value="percentage">Percentage Off (%)</option>
                     <option value="fixed_amount">Fixed Amount Off (Rs.)</option>
+                    <option value="free_shipping">Free Delivery</option>
+                    <option value="flat_shipping">Flat Delivery Fee (Rs.)</option>
+                    <option value="free_gift">Free Gift / Mystery Item</option>
                   </select>
                 </div>
 
@@ -396,7 +406,7 @@ export default function AdminCouponsPage() {
                   <input
                     type="number"
                     required
-                    min={1}
+                    min={0}
                     placeholder={formData.discount_type === 'percentage' ? '10 (%)' : '500 (Rs)'}
                     value={formData.discount_value}
                     onChange={(e) => setFormData({ ...formData, discount_value: Number(e.target.value) || 0 })}

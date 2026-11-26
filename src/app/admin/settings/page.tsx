@@ -33,6 +33,10 @@ import {
   Loader2,
   Truck
 } from 'lucide-react';
+import AdminPopupManagerTab, {
+  PopupSettingsData,
+  SubscriberItem,
+} from '@/components/admin/AdminPopupManagerTab';
 
 export interface PaymentMethodItem {
   id: string;
@@ -48,25 +52,6 @@ export interface PaymentMethodItem {
   requires_payment_proof?: boolean;
   is_active: boolean;
   sort_order: number;
-}
-
-export interface PopupSettingsData {
-  is_enabled: boolean;
-  delay_seconds: number;
-  headline: string;
-  description: string;
-  button_text: string;
-  discount_badge_text: string;
-  require_whatsapp: boolean;
-  frequency_days: number;
-}
-
-export interface SubscriberItem {
-  id: string;
-  email: string;
-  whatsapp_number?: string | null;
-  source?: string | null;
-  created_at: string;
 }
 
 const TYPE_BADGES: Record<string, { label: string; bg: string; text: string; icon: React.ReactNode }> = {
@@ -230,6 +215,12 @@ export default function AdminSettingsPage() {
       ...popupSettings,
       updated_at: new Date().toISOString(),
     });
+    // Also bust server cache via admin spin-wheel endpoint
+    await fetch('/api/admin/spin-wheel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ activePopupType: popupSettings.active_popup_type || (popupSettings.is_enabled ? 'welcome' : 'none') }),
+    }).catch(() => {});
     setSavingPopup(false);
 
     if (error) {
@@ -437,12 +428,6 @@ export default function AdminSettingsPage() {
     }
   };
 
-  const filteredSubscribers = subscribers.filter(
-    (s) =>
-      s.email.toLowerCase().includes(subscriberSearch.toLowerCase()) ||
-      (s.whatsapp_number && s.whatsapp_number.includes(subscriberSearch))
-  );
-
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
       {/* Toast Banner */}
@@ -525,7 +510,7 @@ export default function AdminSettingsPage() {
               : 'border-transparent text-gray-500 hover:text-gray-900'
           }`}
         >
-          <Sparkles className="w-4 h-4 text-pink-500" /> Welcome Popup & Subscribers ({subscribers.length})
+          <Sparkles className="w-4 h-4 text-pink-500" /> Popups &amp; Spin Wheel ({subscribers.length})
         </button>
       </div>
 
@@ -775,209 +760,20 @@ export default function AdminSettingsPage() {
         </div>
       )}
 
-      {/* TAB 3: Welcome Popup & Newsletter Subscribers */}
+      {/* TAB 3: Welcome Popup, Spin Wheel Customizer & Captured Leads */}
       {activeTab === 'popup' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          {/* Left Column: Popup Settings Form */}
-          <form onSubmit={handleSavePopupSettings} className="bg-white p-6 md:p-8 rounded-3xl border border-gray-200 shadow-xs space-y-4 text-xs">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <div>
-                <h3 className="text-lg font-serif font-bold text-gray-900 flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-[#a63b7e]" /> Welcome Popup Configuration
-                </h3>
-                <p className="text-gray-500 text-[11px]">Customize text, timing & behavior of first-visit welcome popup.</p>
-              </div>
-
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={popupSettings.is_enabled}
-                  onChange={(e) => setPopupSettings({ ...popupSettings, is_enabled: e.target.checked })}
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#a63b7e]" />
-              </label>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="font-extrabold text-gray-700 block mb-1">Delay Before Showing (Seconds)</label>
-                <div className="relative">
-                  <Clock className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
-                  <input
-                    type="number"
-                    min={0}
-                    max={60}
-                    value={popupSettings.delay_seconds}
-                    onChange={(e) => setPopupSettings({ ...popupSettings, delay_seconds: Number(e.target.value) })}
-                    className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#a63b7e] font-bold"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="font-extrabold text-gray-700 block mb-1">Frequency (Days between popups)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  value={popupSettings.frequency_days}
-                  onChange={(e) => setPopupSettings({ ...popupSettings, frequency_days: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#a63b7e] font-bold"
-                />
-                <span className="text-[10px] text-gray-400">0 = Show every page refresh</span>
-              </div>
-            </div>
-
-            <div>
-              <label className="font-extrabold text-gray-700 block mb-1">Discount Badge Label</label>
-              <input
-                type="text"
-                value={popupSettings.discount_badge_text}
-                onChange={(e) => setPopupSettings({ ...popupSettings, discount_badge_text: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#a63b7e] font-bold"
-              />
-            </div>
-
-            <div>
-              <label className="font-extrabold text-gray-700 block mb-1">Main Headline</label>
-              <input
-                type="text"
-                required
-                value={popupSettings.headline}
-                onChange={(e) => setPopupSettings({ ...popupSettings, headline: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#a63b7e] font-bold text-gray-900"
-              />
-            </div>
-
-            <div>
-              <label className="font-extrabold text-gray-700 block mb-1">Short Description</label>
-              <textarea
-                rows={2}
-                value={popupSettings.description}
-                onChange={(e) => setPopupSettings({ ...popupSettings, description: e.target.value })}
-                className="w-full p-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#a63b7e]"
-              />
-            </div>
-
-            <div>
-              <label className="font-extrabold text-gray-700 block mb-1">Subscribe Button Text</label>
-              <input
-                type="text"
-                value={popupSettings.button_text}
-                onChange={(e) => setPopupSettings({ ...popupSettings, button_text: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#a63b7e] font-bold"
-              />
-            </div>
-
-            <label className="flex items-center gap-2.5 p-3 border border-gray-200 rounded-2xl bg-pink-50/40 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={popupSettings.require_whatsapp}
-                onChange={(e) => setPopupSettings({ ...popupSettings, require_whatsapp: e.target.checked })}
-                className="w-4 h-4 text-[#a63b7e] rounded"
-              />
-              <div>
-                <span className="font-extrabold text-gray-900 block text-xs">
-                  Require WhatsApp Number Field
-                </span>
-                <span className="text-[10px] text-gray-500">
-                  If enabled, visitor must provide both Email and WhatsApp number to unlock coupons.
-                </span>
-              </div>
-            </label>
-
-            <button
-              type="submit"
-              disabled={savingPopup}
-              className="w-full py-3 bg-[#a63b7e] hover:bg-[#872b64] text-white rounded-2xl font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2"
-            >
-              <Save className="w-4 h-4" /> {savingPopup ? 'Updating Live Popup...' : 'Save Welcome Popup Settings'}
-            </button>
-          </form>
-
-          {/* Right Column: Newsletter Subscribers List & Management */}
-          <div className="bg-white p-6 md:p-8 rounded-3xl border border-gray-200 shadow-xs space-y-4 text-xs">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-gray-100 pb-3 gap-3">
-              <div>
-                <h3 className="text-lg font-serif font-bold text-gray-900 flex items-center gap-2">
-                  <Users className="w-5 h-5 text-[#a63b7e]" /> Newsletter Subscribers ({subscribers.length})
-                </h3>
-                <p className="text-gray-500 text-[11px]">Customers who subscribed via Welcome Popup.</p>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
-                  {subscribers.length} Total
-                </span>
-
-                {/* Prominent Red Delete All Subscribers Button */}
-                <button
-                  type="button"
-                  onClick={() => setShowDeleteAllModal(true)}
-                  disabled={subscribers.length === 0}
-                  className="px-3 py-1 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-full text-[10px] font-extrabold flex items-center gap-1 transition disabled:opacity-40 active:scale-95"
-                  title="Delete All Subscribers"
-                >
-                  <Trash2 className="w-3.5 h-3.5" /> Delete All
-                </button>
-              </div>
-            </div>
-
-            {/* Search Input */}
-            <div className="relative">
-              <input
-                type="text"
-                placeholder="Search subscriber by email or WhatsApp..."
-                value={subscriberSearch}
-                onChange={(e) => setSubscriberSearch(e.target.value)}
-                className="w-full pl-3 pr-3 py-2 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-[#a63b7e]"
-              />
-            </div>
-
-            {/* Subscribers Table */}
-            <div className="max-h-[400px] overflow-y-auto border border-gray-100 rounded-2xl divide-y divide-gray-100">
-              {filteredSubscribers.length > 0 ? (
-                filteredSubscribers.map((sub) => (
-                  <div key={sub.id} className="p-3 hover:bg-gray-50 transition flex items-center justify-between gap-3">
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-1.5 text-gray-900 font-bold">
-                        <Mail className="w-3.5 h-3.5 text-[#a63b7e]" />
-                        <span>{sub.email}</span>
-                      </div>
-                      {sub.whatsapp_number && (
-                        <div className="flex items-center gap-1 text-[11px] text-gray-500">
-                          <Phone className="w-3 h-3 text-green-600" />
-                          <span>{sub.whatsapp_number}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span className="text-[10px] text-gray-400 font-mono">
-                        {new Date(sub.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                      </span>
-
-                      {/* Individual Row Delete Button */}
-                      <button
-                        type="button"
-                        onClick={() => setDeleteConfirmSub(sub)}
-                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
-                        title="Delete Subscriber"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="p-8 text-center text-gray-400 text-xs">
-                  No subscribers found.
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <AdminPopupManagerTab
+          popupSettings={popupSettings}
+          setPopupSettings={setPopupSettings}
+          savingPopup={savingPopup}
+          handleSavePopupSettings={handleSavePopupSettings}
+          subscribers={subscribers}
+          subscriberSearch={subscriberSearch}
+          setSubscriberSearch={setSubscriberSearch}
+          setShowDeleteAllModal={setShowDeleteAllModal}
+          setDeleteConfirmSub={setDeleteConfirmSub}
+          showToast={showToast}
+        />
       )}
 
       {/* Delete Single Subscriber Confirmation Modal */}

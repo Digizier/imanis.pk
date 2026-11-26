@@ -55,6 +55,10 @@ export default function CheckoutPage() {
     getSubtotal,
     discountAmount,
     couponCode,
+    shippingOverride,
+    couponGiftLabel,
+    pendingSpinCoupon,
+    setPendingSpinCoupon,
     applyCoupon,
     removeCoupon,
     clearCart,
@@ -94,7 +98,11 @@ export default function CheckoutPage() {
   const subtotal = getSubtotal();
   const freeShippingThreshold = shippingConfig?.free_shipping_threshold || 2999;
   const standardShippingFee = shippingConfig?.shipping_fee ?? 200;
-  const shippingFee = subtotal >= freeShippingThreshold ? 0 : standardShippingFee;
+  const baseShippingFee = subtotal >= freeShippingThreshold ? 0 : standardShippingFee;
+  const shippingFee =
+    shippingOverride !== null && shippingOverride !== undefined
+      ? Math.min(baseShippingFee, shippingOverride)
+      : baseShippingFee;
   const grandTotal = subtotal - discountAmount + shippingFee;
 
   useEffect(() => {
@@ -147,7 +155,10 @@ export default function CheckoutPage() {
     setIsApplying(false);
 
     if (result.success && result.code && result.discountAmount !== undefined) {
-      applyCoupon(result.code, result.discountAmount);
+      applyCoupon(result.code, result.discountAmount, {
+        shippingOverride: result.shippingFeeOverride ?? null,
+        giftLabel: result.giftDescription ?? null,
+      });
       setCouponSuccess(result.message);
       setInputCoupon('');
     } else {
@@ -183,6 +194,15 @@ export default function CheckoutPage() {
       const initialPaymentStatus = isOnlinePayment ? 'Under Payment Verification' : 'pending';
       const initialOrderStatus = isOnlinePayment ? 'Under Payment Verification' : 'pending';
 
+      const couponNote = couponCode
+        ? `[Coupon: ${couponCode}${couponGiftLabel ? ` | Free Gift: ${couponGiftLabel}` : ''}${
+            shippingOverride !== null && shippingOverride !== undefined
+              ? ` | Shipping Override: Rs. ${shippingOverride}`
+              : ''
+          }]`
+        : '';
+      const combinedNotes = [form.notes?.trim(), couponNote].filter(Boolean).join(' ').trim() || null;
+
       // Insert Order into Supabase
       const { data: newOrder, error: orderErr } = await supabase
         .from('orders')
@@ -194,7 +214,7 @@ export default function CheckoutPage() {
           province: form.province,
           city: form.city,
           full_address: `${form.address}${form.landmark ? ` (Near ${form.landmark})` : ''}`,
-          order_notes: form.notes || null,
+          order_notes: combinedNotes,
           subtotal,
           shipping_fee: shippingFee,
           discount_amount: discountAmount || 0,
@@ -211,12 +231,23 @@ export default function CheckoutPage() {
 
       // Insert Order Items
       const orderItemsData = items.map((item) => {
-        const itemPrice = item.variant?.sale_price || item.variant?.price || item.product.sale_price || item.product.regular_price;
+        const itemPrice = item.bundleInfo
+          ? item.bundleInfo.bundlePrice
+          : item.variant?.sale_price || item.variant?.price || item.product.sale_price || item.product.regular_price;
+        const productName = item.bundleInfo
+          ? `${item.product.name} (${item.bundleInfo.tierLabel} - ${item.bundleInfo.discountBadge})`
+          : item.product.name;
+        const variantInfo = item.bundleInfo
+          ? item.bundleInfo.selections
+              .map((s) => `#${s.slotIndex}: ${s.size}${s.color && s.color !== 'Standard' ? ` / ${s.color}` : ''}`)
+              .join(' | ')
+          : `Size: ${item.selectedSize || item.variant?.size || 'Standard'}${item.selectedColor ? ` / ${item.selectedColor}` : ''}`;
+
         return {
           order_id: newOrder.id,
           product_id: item.product.id,
-          product_name: item.product.name,
-          variant_info: `Size: ${item.selectedSize || item.variant?.size || 'Standard'}${item.selectedColor ? ` / ${item.selectedColor}` : ''}`,
+          product_name: productName,
+          variant_info: variantInfo,
           unit_price: itemPrice,
           price: itemPrice,
           quantity: item.quantity,
@@ -226,6 +257,18 @@ export default function CheckoutPage() {
 
       const { error: itemsErr } = await supabase.from('order_items').insert(orderItemsData);
       if (itemsErr) throw itemsErr;
+
+      // Mark applied coupon redeemed (usage tracking / single-use spin prize deactivation)
+      if (couponCode) {
+        fetch('/api/coupons/redeem', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: couponCode }),
+        }).catch(() => {});
+        if (pendingSpinCoupon?.code === couponCode) {
+          setPendingSpinCoupon(null);
+        }
+      }
 
       // Clear Cart & Redirect to Order Confirmation Page
       clearCart();
@@ -563,7 +606,9 @@ export default function CheckoutPage() {
 
               <div className="divide-y divide-gray-100 max-h-56 overflow-y-auto pr-1">
                 {items.map((item, idx) => {
-                  const itemPrice = item.variant?.sale_price || item.variant?.price || item.product.sale_price || item.product.regular_price;
+                  const itemPrice = item.bundleInfo
+                    ? item.bundleInfo.bundlePrice
+                    : item.variant?.sale_price || item.variant?.price || item.product.sale_price || item.product.regular_price;
                   return (
                     <div key={item.id || idx} className="py-2 flex items-center justify-between">
                       <div className="flex items-center gap-3">
@@ -572,7 +617,15 @@ export default function CheckoutPage() {
                         </div>
                         <div>
                           <span className="font-bold text-gray-900 text-xs line-clamp-1">{item.product.name}</span>
-                          <span className="text-[10px] text-gray-500 block">Qty: {item.quantity} | Size: {item.selectedSize || item.variant?.size || 'Standard'}{item.selectedColor ? ` / ${item.selectedColor}` : ''}</span>
+                          {item.bundleInfo ? (
+                            <span className="text-[10px] text-[#a63b7e] font-bold block">
+                              Qty: {item.quantity} × {item.bundleInfo.tierLabel} ({item.bundleInfo.discountBadge}) — {item.selectedSize}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-gray-500 block">
+                              Qty: {item.quantity} | Size: {item.selectedSize || item.variant?.size || 'Standard'}{item.selectedColor ? ` / ${item.selectedColor}` : ''}
+                            </span>
+                          )}
                         </div>
                       </div>
                       <span className="font-extrabold text-gray-900 shrink-0 text-xs">Rs. {(itemPrice * item.quantity).toLocaleString()}</span>
@@ -604,6 +657,25 @@ export default function CheckoutPage() {
                       </button>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* Pending Spin & Win Prize Banner */}
+              {pendingSpinCoupon && !couponCode && (
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-2xl flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <span className="font-extrabold text-amber-900 block truncate">
+                      🎁 Spin Prize: {pendingSpinCoupon.label}
+                    </span>
+                    <span className="text-[10px] font-mono text-amber-700">Code: {pendingSpinCoupon.code}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleApplyCoupon(undefined, pendingSpinCoupon.code)}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-[11px] shrink-0 transition"
+                  >
+                    Apply Prize
+                  </button>
                 </div>
               )}
 
@@ -656,6 +728,12 @@ export default function CheckoutPage() {
                   <div className="flex justify-between text-green-700 font-bold">
                     <span>Discount</span>
                     <span>- Rs. {discountAmount.toLocaleString()}</span>
+                  </div>
+                )}
+                {couponGiftLabel && (
+                  <div className="flex justify-between text-pink-700 font-bold">
+                    <span>Free Spin Gift</span>
+                    <span>🎁 {couponGiftLabel}</span>
                   </div>
                 )}
                 <div className="flex justify-between text-gray-600">
