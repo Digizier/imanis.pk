@@ -46,6 +46,18 @@ export interface PublicSpinSettings {
   primary_color: string;
   secondary_color: string;
   accent_gold_color: string;
+  brand_label?: string;
+  show_brand_logo?: boolean;
+  hub_text?: string;
+  name_placeholder?: string;
+  email_placeholder?: string;
+  phone_placeholder?: string;
+  congrats_title?: string;
+  congrats_subtitle?: string;
+  redeem_button_text?: string;
+  daily_limit_note?: string;
+  later_button_text?: string;
+  slice_light_color?: string;
 }
 
 interface WonPrizeData {
@@ -278,7 +290,8 @@ export default function SpinWheelPopup({ settings, segments }: SpinWheelPopupPro
       const d = `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
 
       const isDarkSlice = i % 2 === 0;
-      const fill = seg.slice_color || (isDarkSlice ? primary : '#fff5f8');
+      const lightSlice = settings.slice_light_color || '#fff5f8';
+      const fill = seg.slice_color || (isDarkSlice ? primary : lightSlice);
       const textColor = seg.text_color || (isDarkSlice ? '#ffffff' : secondary);
 
       // Position text + icon radially inside wedge (upright facing outward from hub)
@@ -297,7 +310,7 @@ export default function SpinWheelPopup({ settings, segments }: SpinWheelPopupPro
         sliceDeg,
       };
     });
-  }, [segments, primary, secondary]);
+  }, [segments, primary, secondary, settings.slice_light_color]);
 
   const marqueeBulbs = useMemo(() => {
     return Array.from({ length: 16 }).map((_, idx) => {
@@ -345,21 +358,31 @@ export default function SpinWheelPopup({ settings, segments }: SpinWheelPopupPro
           <div className="relative z-10 overflow-y-auto px-4 pt-3.5 pb-4 space-y-2.5">
             {/* Top Brand & Marquee Badge */}
             <div className="text-center space-y-1">
-              <div className="flex items-center justify-center gap-1.5">
-                <div className="relative w-5 h-5 shrink-0 bg-white/95 rounded-full p-0.5 shadow-xs flex items-center justify-center">
-                  <Image
-                    src="/logo-icon-transparent.png"
-                    alt="Imani's Collection"
-                    width={16}
-                    height={16}
-                    className="object-contain"
-                    unoptimized
-                  />
+              {(settings.show_brand_logo !== false || settings.brand_label) && (
+                <div className="flex items-center justify-center gap-1.5">
+                  {settings.show_brand_logo !== false && (
+                    <div className="relative w-5 h-5 shrink-0 bg-white/95 rounded-full p-0.5 shadow-xs flex items-center justify-center">
+                      <Image
+                        src="/logo-icon-transparent.png"
+                        alt={settings.brand_label || "Imani's Collection"}
+                        width={16}
+                        height={16}
+                        className="object-contain"
+                        unoptimized
+                      />
+                    </div>
+                  )}
+                  <span className="font-serif font-bold text-xs tracking-wide text-white/95">
+                    {settings.brand_label && settings.brand_label !== "Imani's COLLECTION" ? (
+                      settings.brand_label
+                    ) : (
+                      <>
+                        Imani&apos;s <span className="text-amber-300">COLLECTION</span>
+                      </>
+                    )}
+                  </span>
                 </div>
-                <span className="font-serif font-bold text-xs tracking-wide text-white/95">
-                  Imani&apos;s <span className="text-amber-300">COLLECTION</span>
-                </span>
-              </div>
+              )}
 
               <div
                 className="inline-block px-5 py-1 rounded-xl border-2 shadow-lg font-extrabold tracking-wider text-sm sm:text-base uppercase text-white"
@@ -479,11 +502,11 @@ export default function SpinWheelPopup({ settings, segments }: SpinWheelPopupPro
                       y="206"
                       textAnchor="middle"
                       fill={secondary}
-                      fontSize="19"
+                      fontSize={(settings.hub_text || 'SPIN').length > 5 ? '14' : '19'}
                       fontWeight="900"
                       letterSpacing="1"
                     >
-                      SPIN
+                      {settings.hub_text || 'SPIN'}
                     </text>
                   </g>
                 </svg>
@@ -519,7 +542,7 @@ export default function SpinWheelPopup({ settings, segments }: SpinWheelPopupPro
                   type="text"
                   required
                   disabled={isSpinning || isSubmitting}
-                  placeholder="Your Full Name (e.g. Mrs. Imran)"
+                  placeholder={settings.name_placeholder || 'Your Full Name (e.g. Mrs. Imran)'}
                   value={name}
                   onChange={(e) => {
                     setName(e.target.value);
@@ -536,7 +559,7 @@ export default function SpinWheelPopup({ settings, segments }: SpinWheelPopupPro
                   type="email"
                   required
                   disabled={isSpinning || isSubmitting}
-                  placeholder="Email Address (e.g. name@gmail.com)"
+                  placeholder={settings.email_placeholder || 'Email Address (e.g. name@gmail.com)'}
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
@@ -563,7 +586,7 @@ export default function SpinWheelPopup({ settings, segments }: SpinWheelPopupPro
                   type="tel"
                   required
                   disabled={isSpinning || isSubmitting}
-                  placeholder="03XX XXXXXXX"
+                  placeholder={settings.phone_placeholder || '03XX XXXXXXX'}
                   value={phone}
                   onChange={(e) => {
                     setPhone(e.target.value);
@@ -624,9 +647,11 @@ export default function SpinWheelPopup({ settings, segments }: SpinWheelPopupPro
           <div className="relative z-10 overflow-y-auto px-5 pt-6 pb-5 text-center space-y-3 animate-fadeIn">
             <div className="pb-2">
               <h3 className="text-2xl sm:text-3xl font-serif font-extrabold italic text-amber-300 drop-shadow-md">
-                Congratulations!
+                {settings.congrats_title || 'Congratulations!'}
               </h3>
-              <p className="text-xs text-pink-100 font-semibold mt-0.5">You won</p>
+              <p className="text-xs text-pink-100 font-semibold mt-0.5">
+                {settings.congrats_subtitle || 'You won'}
+              </p>
             </div>
 
             {/* Ticket Card */}
@@ -741,20 +766,20 @@ export default function SpinWheelPopup({ settings, segments }: SpinWheelPopupPro
                 color: secondary,
               }}
             >
-              <span>Redeem &amp; Shop Now</span>
+              <span>{settings.redeem_button_text || 'Redeem & Shop Now'}</span>
               <ChevronRight className="w-4 h-4" />
             </button>
 
             <div className="space-y-1 pt-0.5">
               <p className="text-[10px] text-amber-200/90 font-semibold">
-                1 Daily Free Spin Used • Come back tomorrow for another spin!
+                {settings.daily_limit_note || '1 Daily Free Spin Used • Come back tomorrow for another spin!'}
               </p>
               <button
                 type="button"
                 onClick={handleClose}
                 className="text-xs text-white/80 hover:text-white underline font-medium"
               >
-                I&apos;ll use it later
+                {settings.later_button_text || "I'll use it later"}
               </button>
             </div>
           </div>

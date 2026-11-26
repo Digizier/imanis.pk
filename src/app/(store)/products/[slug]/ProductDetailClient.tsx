@@ -24,7 +24,7 @@ interface ProductDetailClientProps {
 
 export const ProductDetailClient: React.FC<ProductDetailClientProps> = ({ product, relatedProducts }) => {
   const router = useRouter();
-  const { addItem, addBundleItem } = useCartStore();
+  const { addItem, addBundleItem, closeCart } = useCartStore();
   const { toggleWishlist, isInWishlist } = useWishlistStore();
   const isWishlisted = isInWishlist(product.id);
 
@@ -139,9 +139,13 @@ export const ProductDetailClient: React.FC<ProductDetailClientProps> = ({ produc
   };
 
   // Extract unique active sizes & colors from variants
-  const activeVariants = product.variants && product.variants.length > 0
-    ? product.variants.filter(v => v.is_active !== false)
-    : [];
+  const activeVariants = React.useMemo(
+    () =>
+      product.variants && product.variants.length > 0
+        ? product.variants.filter((v) => v.is_active !== false)
+        : [],
+    [product.variants]
+  );
 
   // Structured Size Guide Parser supporting new JSON { enabled, headers, rows } and legacy string format
   const sizeGuideInfo = React.useMemo(() => {
@@ -318,16 +322,21 @@ export const ProductDetailClient: React.FC<ProductDetailClientProps> = ({ produc
       }
     } else {
       nextCol = '';
-      setSelectedColor('');
+      if (selectedColor !== '') {
+        setSelectedColor('');
+      }
     }
     setBundleSlots((prev) => {
+      if (prev.length > 0 && prev[0].size === selectedSize && prev[0].color === nextCol) {
+        return prev;
+      }
       const copy = [...prev];
       if (copy.length > 0) {
         copy[0] = { size: selectedSize, color: nextCol };
       }
       return copy;
     });
-  }, [selectedSize, availableColorsForSelectedSize]);
+  }, [selectedSize, selectedColor, availableColorsForSelectedSize]);
 
   // Find currently selected variant to extract exact price & stock
   const currentVariant = activeVariants.find(
@@ -385,17 +394,21 @@ export const ProductDetailClient: React.FC<ProductDetailClientProps> = ({ produc
     };
   }, [activeSelectedTier, bundleSlots, selectedSize, selectedColor, getVariantUnitPrice]);
 
-  const addSelectionToCart = () => {
+  const addSelectionToCart = (openDrawer = true) => {
     if (activeBundlePricing) {
       const { tier, selections, originalTotal, finalPrice } = activeBundlePricing;
-      addBundleItem(product, {
-        tierQuantity: tier.quantity,
-        tierLabel: `Buy ${tier.quantity} Bundle`,
-        discountBadge: formatTierBadge(tier),
-        originalTotal,
-        bundlePrice: finalPrice,
-        selections,
-      });
+      addBundleItem(
+        product,
+        {
+          tierQuantity: tier.quantity,
+          tierLabel: `Buy ${tier.quantity} Bundle`,
+          discountBadge: formatTierBadge(tier),
+          originalTotal,
+          bundlePrice: finalPrice,
+          selections,
+        },
+        openDrawer
+      );
 
       trackMetaEvent('AddToCart', {
         content_name: product.name,
@@ -408,7 +421,7 @@ export const ProductDetailClient: React.FC<ProductDetailClientProps> = ({ produc
       return;
     }
 
-    addItem(product, quantity, selectedSize, selectedColor, currentVariant);
+    addItem(product, quantity, selectedSize, selectedColor, currentVariant, openDrawer);
 
     // Track Meta Pixel AddToCart Event
     trackMetaEvent('AddToCart', {
@@ -422,13 +435,14 @@ export const ProductDetailClient: React.FC<ProductDetailClientProps> = ({ produc
   };
 
   const handleAddToCart = () => {
-    addSelectionToCart();
+    addSelectionToCart(true);
     setAddedToast(true);
     setTimeout(() => setAddedToast(false), 3000);
   };
 
   const handleBuyItNow = () => {
-    addSelectionToCart();
+    addSelectionToCart(false);
+    closeCart();
     router.push('/checkout');
   };
 

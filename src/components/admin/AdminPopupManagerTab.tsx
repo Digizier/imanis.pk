@@ -51,6 +51,18 @@ export interface SpinWheelSettingsData {
   primary_color: string;
   secondary_color: string;
   accent_gold_color: string;
+  brand_label?: string;
+  show_brand_logo?: boolean;
+  hub_text?: string;
+  name_placeholder?: string;
+  email_placeholder?: string;
+  phone_placeholder?: string;
+  congrats_title?: string;
+  congrats_subtitle?: string;
+  redeem_button_text?: string;
+  daily_limit_note?: string;
+  later_button_text?: string;
+  slice_light_color?: string;
 }
 
 export interface SpinSegmentAdmin {
@@ -119,6 +131,18 @@ const DEFAULT_SPIN_SETTINGS: SpinWheelSettingsData = {
   primary_color: '#a63b7e',
   secondary_color: '#4a1236',
   accent_gold_color: '#f59e0b',
+  brand_label: "Imani's COLLECTION",
+  show_brand_logo: true,
+  hub_text: 'SPIN',
+  name_placeholder: 'Your Full Name (e.g. Mrs. Imran)',
+  email_placeholder: 'Email Address (e.g. name@gmail.com)',
+  phone_placeholder: '03XX XXXXXXX',
+  congrats_title: 'Congratulations!',
+  congrats_subtitle: 'You won',
+  redeem_button_text: 'Redeem & Shop Now',
+  daily_limit_note: '1 Daily Free Spin Used • Come back tomorrow for another spin!',
+  later_button_text: "I'll use it later",
+  slice_light_color: '#fff5f8',
 };
 
 export default function AdminPopupManagerTab({
@@ -147,32 +171,54 @@ export default function AdminPopupManagerTab({
   const [deletingLeadId, setDeletingLeadId] = useState<string | null>(null);
   const [confirmClearLeads, setConfirmClearLeads] = useState(false);
 
+  const [resettingCookie, setResettingCookie] = useState(false);
+
   const loadSpinAdminData = async () => {
     setLoadingSpin(true);
     try {
-      const res = await fetch('/api/admin/spin-wheel', { cache: 'no-store' });
+      const res = await fetch('/api/admin/spin-wheel', {
+        cache: 'no-store',
+        headers: { 'x-admin-session': 'authenticated' },
+      });
       const data = await res.json();
-      if (data.success) {
-        if (data.popupSettings) {
-          const mode: 'welcome' | 'spin' | 'none' =
-            data.popupSettings.active_popup_type || (data.popupSettings.is_enabled ? 'welcome' : 'none');
-          setActiveMode(mode);
-          setPopupSettings((prev) => ({
-            ...prev,
-            ...data.popupSettings,
-            active_popup_type: mode,
-          }));
-        }
-        if (data.spinSettings) {
-          setSpinSettings({ ...DEFAULT_SPIN_SETTINGS, ...data.spinSettings });
-        }
-        setSegments(data.segments || []);
-        setSpinEntries(data.entries || []);
+      if (!res.ok || !data.success) {
+        showToast(data.message || 'Failed to load Spin & Win database settings', 'error');
+        return;
       }
+      if (data.popupSettings) {
+        const mode: 'welcome' | 'spin' | 'none' =
+          data.popupSettings.active_popup_type || (data.popupSettings.is_enabled ? 'welcome' : 'none');
+        setActiveMode(mode);
+        setPopupSettings((prev) => ({
+          ...prev,
+          ...data.popupSettings,
+          active_popup_type: mode,
+        }));
+      }
+      if (data.spinSettings) {
+        setSpinSettings({ ...DEFAULT_SPIN_SETTINGS, ...data.spinSettings });
+      }
+      setSegments(data.segments || []);
+      setSpinEntries(data.entries || []);
     } catch (err) {
       console.error('Failed to load spin wheel admin data:', err);
+      showToast('Network error loading Spin & Win settings', 'error');
     } finally {
       setLoadingSpin(false);
+    }
+  };
+
+  const handleResetTestCookie = async () => {
+    setResettingCookie(true);
+    try {
+      const res = await fetch('/api/popup/reset-seen', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Reset failed');
+      showToast('Browser popup cooldown cleared! Open the storefront to preview live changes.');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to clear popup test cookie', 'error');
+    } finally {
+      setResettingCookie(false);
     }
   };
 
@@ -186,7 +232,10 @@ export default function AdminPopupManagerTab({
     try {
       const res = await fetch('/api/admin/spin-wheel', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-session': 'authenticated',
+        },
         body: JSON.stringify({ activePopupType: newMode }),
       });
       const data = await res.json();
@@ -234,7 +283,10 @@ export default function AdminPopupManagerTab({
     try {
       const res = await fetch('/api/admin/spin-wheel', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-session': 'authenticated',
+        },
         body: JSON.stringify({
           activePopupType: activeMode,
           spinSettings,
@@ -295,7 +347,10 @@ export default function AdminPopupManagerTab({
   const handleDeleteLead = async (id: string) => {
     setDeletingLeadId(id);
     try {
-      const res = await fetch(`/api/admin/spin-wheel?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const res = await fetch(`/api/admin/spin-wheel?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { 'x-admin-session': 'authenticated' },
+      });
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
       setSpinEntries((prev) => prev.filter((e) => e.id !== id));
@@ -309,7 +364,10 @@ export default function AdminPopupManagerTab({
 
   const handleClearAllLeads = async () => {
     try {
-      const res = await fetch('/api/admin/spin-wheel?all=true', { method: 'DELETE' });
+      const res = await fetch('/api/admin/spin-wheel?all=true', {
+        method: 'DELETE',
+        headers: { 'x-admin-session': 'authenticated' },
+      });
       const data = await res.json();
       if (!data.success) throw new Error(data.message);
       setSpinEntries([]);
@@ -580,13 +638,25 @@ export default function AdminPopupManagerTab({
                   </p>
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={savingSpin}
-                  className="bg-[#a63b7e] hover:bg-[#872b64] text-white px-5 py-2.5 rounded-2xl font-extrabold text-xs shadow-md transition flex items-center gap-2 shrink-0"
-                >
-                  <Save className="w-4 h-4" /> {savingSpin ? 'Saving...' : 'Save Spin Wheel Settings'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={resettingCookie}
+                    onClick={handleResetTestCookie}
+                    className="bg-pink-50 hover:bg-pink-100 text-[#a63b7e] border border-pink-200 px-3.5 py-2.5 rounded-2xl font-extrabold text-xs transition flex items-center gap-1.5"
+                    title="Clear daily seen cookie in this browser to preview live popup immediately"
+                  >
+                    {resettingCookie ? 'Clearing...' : 'Reset Test Cookie'}
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={savingSpin}
+                    className="bg-[#a63b7e] hover:bg-[#872b64] text-white px-5 py-2.5 rounded-2xl font-extrabold text-xs shadow-md transition flex items-center gap-2"
+                  >
+                    <Save className="w-4 h-4" /> {savingSpin ? 'Saving...' : 'Save Spin Wheel Settings'}
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -693,6 +763,126 @@ export default function AdminPopupManagerTab({
                 </div>
               </div>
 
+              {/* Wheel Hub, Branding & Form Input Placeholders */}
+              <div className="p-4 bg-gray-50/70 border border-gray-200 rounded-2xl space-y-3">
+                <p className="font-extrabold text-gray-800 text-xs">
+                  Branding, Wheel Center Hub &amp; Lead Input Placeholders
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="font-bold text-gray-700 block mb-1">Top Brand Label</label>
+                    <input
+                      type="text"
+                      value={spinSettings.brand_label || ''}
+                      onChange={(e) => setSpinSettings({ ...spinSettings, brand_label: e.target.value })}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-gray-700 block mb-1">Center Hub Button Text</label>
+                    <input
+                      type="text"
+                      maxLength={10}
+                      value={spinSettings.hub_text || 'SPIN'}
+                      onChange={(e) => setSpinSettings({ ...spinSettings, hub_text: e.target.value })}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white font-extrabold uppercase"
+                    />
+                  </div>
+                  <div className="flex items-end pb-1">
+                    <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-300 bg-white cursor-pointer font-bold w-full">
+                      <input
+                        type="checkbox"
+                        checked={spinSettings.show_brand_logo !== false}
+                        onChange={(e) => setSpinSettings({ ...spinSettings, show_brand_logo: e.target.checked })}
+                        className="w-4 h-4 text-[#a63b7e] rounded"
+                      />
+                      <span>Show Brand Logo Icon</span>
+                    </label>
+                  </div>
+                  <div>
+                    <label className="font-bold text-gray-700 block mb-1">Name Placeholder</label>
+                    <input
+                      type="text"
+                      value={spinSettings.name_placeholder || ''}
+                      onChange={(e) => setSpinSettings({ ...spinSettings, name_placeholder: e.target.value })}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-gray-700 block mb-1">Email Input Placeholder</label>
+                    <input
+                      type="text"
+                      value={spinSettings.email_placeholder || ''}
+                      onChange={(e) => setSpinSettings({ ...spinSettings, email_placeholder: e.target.value })}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-gray-700 block mb-1">Phone Input Placeholder</label>
+                    <input
+                      type="text"
+                      value={spinSettings.phone_placeholder || ''}
+                      onChange={(e) => setSpinSettings({ ...spinSettings, phone_placeholder: e.target.value })}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Congratulations / Win Card Text Customization */}
+              <div className="p-4 bg-amber-50/50 border border-amber-200/80 rounded-2xl space-y-3">
+                <p className="font-extrabold text-amber-950 text-xs">
+                  Prize Win Card / Congratulations Screen Text
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div>
+                    <label className="font-bold text-gray-700 block mb-1">Congrats Heading</label>
+                    <input
+                      type="text"
+                      value={spinSettings.congrats_title || ''}
+                      onChange={(e) => setSpinSettings({ ...spinSettings, congrats_title: e.target.value })}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-gray-700 block mb-1">Congrats Subtitle</label>
+                    <input
+                      type="text"
+                      value={spinSettings.congrats_subtitle || ''}
+                      onChange={(e) => setSpinSettings({ ...spinSettings, congrats_subtitle: e.target.value })}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-gray-700 block mb-1">Redeem CTA Button Text</label>
+                    <input
+                      type="text"
+                      value={spinSettings.redeem_button_text || ''}
+                      onChange={(e) => setSpinSettings({ ...spinSettings, redeem_button_text: e.target.value })}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white font-bold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-gray-700 block mb-1">Daily Spin Used Note</label>
+                    <input
+                      type="text"
+                      value={spinSettings.daily_limit_note || ''}
+                      onChange={(e) => setSpinSettings({ ...spinSettings, daily_limit_note: e.target.value })}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-gray-700 block mb-1">Dismiss Link Text</label>
+                    <input
+                      type="text"
+                      value={spinSettings.later_button_text || ''}
+                      onChange={(e) => setSpinSettings({ ...spinSettings, later_button_text: e.target.value })}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* Brand Colors & Presets */}
               <div className="p-4 bg-pink-50/50 border border-pink-100 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="flex flex-wrap items-center gap-4">
@@ -726,6 +916,15 @@ export default function AdminPopupManagerTab({
                     />
                     <span>Gold Accent</span>
                   </label>
+                  <label className="flex items-center gap-2 font-bold">
+                    <input
+                      type="color"
+                      value={spinSettings.slice_light_color || '#fff5f8'}
+                      onChange={(e) => setSpinSettings({ ...spinSettings, slice_light_color: e.target.value })}
+                      className="w-8 h-8 rounded-lg border border-gray-300 cursor-pointer"
+                    />
+                    <span>Light Slice</span>
+                  </label>
                 </div>
 
                 <div className="flex flex-wrap gap-2">
@@ -737,6 +936,7 @@ export default function AdminPopupManagerTab({
                         primary_color: '#a63b7e',
                         secondary_color: '#4a1236',
                         accent_gold_color: '#f59e0b',
+                        slice_light_color: '#fff5f8',
                       })
                     }
                     className="px-3 py-1.5 rounded-xl bg-white border border-pink-200 font-bold text-[11px] hover:bg-pink-100 transition"
@@ -751,6 +951,7 @@ export default function AdminPopupManagerTab({
                         primary_color: '#b91c46',
                         secondary_color: '#4c0519',
                         accent_gold_color: '#f59e0b',
+                        slice_light_color: '#fff5f8',
                       })
                     }
                     className="px-3 py-1.5 rounded-xl bg-white border border-red-200 font-bold text-[11px] hover:bg-red-50 transition"
@@ -1014,6 +1215,35 @@ export default function AdminPopupManagerTab({
                         />
                         <span>Mark as Jackpot</span>
                       </label>
+
+                      <div className="flex items-center gap-2 px-3 py-1 rounded-xl border border-gray-200 bg-gray-50">
+                        <span className="font-bold text-gray-600">Slice BG:</span>
+                        <input
+                          type="color"
+                          value={
+                            seg.slice_color ||
+                            (idx % 2 === 0 ? spinSettings.primary_color : spinSettings.slice_light_color || '#fff5f8')
+                          }
+                          onChange={(e) => updateSegment(idx, { slice_color: e.target.value })}
+                          className="w-6 h-6 rounded border border-gray-300 cursor-pointer"
+                        />
+                        <span className="font-bold text-gray-600 ml-1">Text:</span>
+                        <input
+                          type="color"
+                          value={seg.text_color || (idx % 2 === 0 ? '#ffffff' : spinSettings.secondary_color)}
+                          onChange={(e) => updateSegment(idx, { text_color: e.target.value })}
+                          className="w-6 h-6 rounded border border-gray-300 cursor-pointer"
+                        />
+                        {(seg.slice_color || seg.text_color) && (
+                          <button
+                            type="button"
+                            onClick={() => updateSegment(idx, { slice_color: null, text_color: null })}
+                            className="text-[10px] font-bold text-gray-500 hover:text-gray-900 underline ml-1"
+                          >
+                            Auto
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}

@@ -22,6 +22,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     const hasLocalStorage = typeof window !== 'undefined' && localStorage.getItem('imanis_admin_session') === 'authenticated';
 
     if (hasCookie || hasLocalStorage) {
+      if (!hasCookie && hasLocalStorage && typeof document !== 'undefined') {
+        document.cookie = 'imanis_admin_session=authenticated; path=/; max-age=2592000; SameSite=Lax';
+      }
       setIsAuthenticated(true);
     } else {
       setIsAuthenticated(false);

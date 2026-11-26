@@ -5,6 +5,9 @@ export interface CouponValidationResult {
   success: boolean;
   code?: string;
   discountType?: string;
+  discountValue?: number;
+  maxDiscount?: number | null;
+  minSpend?: number;
   discountAmount?: number;
   shippingFeeOverride?: number | null;
   giftDescription?: string | null;
@@ -90,6 +93,9 @@ export async function validateCouponCode(code: string, subtotal: number): Promis
     success: true,
     code: coupon.code,
     discountType: coupon.discount_type,
+    discountValue: Number(coupon.discount_value || 0),
+    maxDiscount: coupon.max_discount ? Number(coupon.max_discount) : null,
+    minSpend: Number(coupon.min_spend || 0),
     discountAmount: discount,
     shippingFeeOverride,
     giftDescription,

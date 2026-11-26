@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     const { name, email, phone, phoneNormalized } = validation.normalized;
 
     // Fetch live popup + spin wheel configuration directly from DB (never stale odds!)
-    const bundle = await getCachedPopupAndSpinConfig(true);
+    const bundle = await getCachedPopupAndSpinConfig();
     const activeMode = bundle.popupSettings?.active_popup_type;
     if (activeMode !== 'spin') {
       return NextResponse.json(

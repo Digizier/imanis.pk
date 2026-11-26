@@ -38,7 +38,9 @@ export default function PageLoader({ isLoading }: PageLoaderProps) {
     } else {
       const handleLoad = () => finishLoading();
       window.addEventListener('load', handleLoad);
-      
+      // Safety failsafe so slow external trackers never block clicks for >900ms
+      const safetyTimer = setTimeout(finishLoading, 900);
+
       // Fallback check if already loaded
       if (document.readyState === 'complete') {
         finishLoading();
@@ -46,6 +48,7 @@ export default function PageLoader({ isLoading }: PageLoaderProps) {
 
       return () => {
         clearInterval(interval);
+        clearTimeout(safetyTimer);
         window.removeEventListener('load', handleLoad);
       };
     }

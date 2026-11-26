@@ -87,6 +87,11 @@ export default function CheckoutPage() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [hasHydrated, setHasHydrated] = useState(false);
+
+  useEffect(() => {
+    setHasHydrated(true);
+  }, []);
 
   // Coupon State
   const [inputCoupon, setInputCoupon] = useState('');
@@ -158,6 +163,14 @@ export default function CheckoutPage() {
       applyCoupon(result.code, result.discountAmount, {
         shippingOverride: result.shippingFeeOverride ?? null,
         giftLabel: result.giftDescription ?? null,
+        rule: result.discountType
+          ? {
+              discountType: result.discountType,
+              discountValue: result.discountValue || 0,
+              maxDiscount: result.maxDiscount ?? null,
+              minSpend: result.minSpend || 0,
+            }
+          : null,
       });
       setCouponSuccess(result.message);
       setInputCoupon('');
@@ -173,7 +186,16 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (items.length === 0) {
+    if (!hasHydrated) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 py-24 text-center space-y-3 text-xs text-gray-500">
+        <div className="w-6 h-6 border-2 border-[#a63b7e] border-t-transparent rounded-full animate-spin mx-auto" />
+        <p className="font-bold">Loading your checkout details...</p>
+      </div>
+    );
+  }
+
+  if (items.length === 0) {
       setErrorMsg('Your shopping bag is empty.');
       return;
     }
@@ -280,6 +302,15 @@ export default function CheckoutPage() {
       setIsSubmitting(false);
     }
   };
+
+  if (!hasHydrated) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 py-24 text-center space-y-3 text-xs text-gray-500">
+        <div className="w-6 h-6 border-2 border-[#a63b7e] border-t-transparent rounded-full animate-spin mx-auto" />
+        <p className="font-bold">Loading your checkout details...</p>
+      </div>
+    );
+  }
 
   if (items.length === 0) {
     return (

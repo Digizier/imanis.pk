@@ -63,6 +63,14 @@ export default function FullCartPage() {
       applyCoupon(result.code, result.discountAmount, {
         shippingOverride: result.shippingFeeOverride ?? null,
         giftLabel: result.giftDescription ?? null,
+        rule: result.discountType
+          ? {
+              discountType: result.discountType,
+              discountValue: result.discountValue || 0,
+              maxDiscount: result.maxDiscount ?? null,
+              minSpend: result.minSpend || 0,
+            }
+          : null,
       });
       setCouponSuccess(result.message);
       setInputCoupon('');

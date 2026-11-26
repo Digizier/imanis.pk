@@ -6,7 +6,8 @@ export const dynamic = 'force-dynamic';
 
 function isAdminAuthorized(req: NextRequest): boolean {
   const sessionCookie = req.cookies.get('imanis_admin_session')?.value;
-  return sessionCookie === 'authenticated';
+  const sessionHeader = req.headers.get('x-admin-session');
+  return sessionCookie === 'authenticated' || sessionHeader === 'authenticated';
 }
 
 export async function GET(req: NextRequest) {
@@ -69,15 +70,28 @@ export async function POST(req: NextRequest) {
 
     // 2. Update spin_wheel_settings if provided
     if (spinSettings && typeof spinSettings === 'object') {
-      await supabaseAdmin.from('spin_wheel_settings').upsert({
+      const { error: settingsErr } = await supabaseAdmin.from('spin_wheel_settings').upsert({
         id: 'default',
         is_enabled: activePopupType ? activePopupType === 'spin' : Boolean(spinSettings.is_enabled),
         delay_seconds: Math.max(0, Math.min(60, Number(spinSettings.delay_seconds ?? 2))),
         badge_text: String(spinSettings.badge_text || 'SPIN & WIN').slice(0, 40),
+        brand_label: String(spinSettings.brand_label ?? "Imani's COLLECTION").slice(0, 60),
+        show_brand_logo: spinSettings.show_brand_logo !== false,
         headline: String(spinSettings.headline || 'Spin & Win Exclusive Rewards!').slice(0, 120),
         subheadline: String(spinSettings.subheadline || '').slice(0, 240),
+        hub_text: String(spinSettings.hub_text || 'SPIN').slice(0, 12),
+        name_placeholder: String(spinSettings.name_placeholder || 'Your Full Name (e.g. Mrs. Imran)').slice(0, 80),
+        email_placeholder: String(spinSettings.email_placeholder || 'Email Address (e.g. name@gmail.com)').slice(0, 80),
+        phone_placeholder: String(spinSettings.phone_placeholder || '03XX XXXXXXX').slice(0, 40),
         button_text: String(spinSettings.button_text || 'Spin Now').slice(0, 40),
         footer_note: String(spinSettings.footer_note || '').slice(0, 160),
+        congrats_title: String(spinSettings.congrats_title || 'Congratulations!').slice(0, 60),
+        congrats_subtitle: String(spinSettings.congrats_subtitle || 'You won').slice(0, 60),
+        redeem_button_text: String(spinSettings.redeem_button_text || 'Redeem & Shop Now').slice(0, 60),
+        daily_limit_note: String(
+          spinSettings.daily_limit_note || '1 Daily Free Spin Used • Come back tomorrow for another spin!'
+        ).slice(0, 140),
+        later_button_text: String(spinSettings.later_button_text || "I'll use it later").slice(0, 60),
         coupon_prefix: String(spinSettings.coupon_prefix || 'IMN')
           .toUpperCase()
           .replace(/[^A-Z0-9]/g, '')
@@ -87,8 +101,10 @@ export async function POST(req: NextRequest) {
         primary_color: String(spinSettings.primary_color || '#a63b7e'),
         secondary_color: String(spinSettings.secondary_color || '#4a1236'),
         accent_gold_color: String(spinSettings.accent_gold_color || '#f59e0b'),
+        slice_light_color: String(spinSettings.slice_light_color || '#fff5f8'),
         updated_at: new Date().toISOString(),
       });
+      if (settingsErr) throw settingsErr;
     }
 
     // 3. Sync spin_wheel_segments if provided

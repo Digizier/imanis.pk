@@ -1,14 +1,19 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useRouter, usePathname } from 'next/navigation';
 import { ShoppingBag, X, Plus, Minus, Trash2, ArrowRight, ShieldCheck, Tag, Sparkles } from 'lucide-react';
 import { useCartStore } from '@/lib/store/cart';
 import { validateCouponCode, fetchPublicCoupons } from '@/lib/coupons/couponService';
 import { CouponItem } from '@/app/admin/coupons/page';
 
 export const CartDrawer: React.FC = () => {
+  const router = useRouter();
+  const pathname = usePathname();
+  const prevPathnameRef = useRef(pathname);
+
   const {
     items,
     isOpen,
@@ -55,6 +60,21 @@ export const CartDrawer: React.FC = () => {
     }
   }, [isOpen, loadShippingConfig]);
 
+  // Automatically close drawer when route changes (prevents Link unmount cancellation)
+  useEffect(() => {
+    if (prevPathnameRef.current !== pathname) {
+      prevPathnameRef.current = pathname;
+      if (isOpen) {
+        closeCart();
+      }
+    }
+  }, [pathname, isOpen, closeCart]);
+
+  const handleNavigateFromDrawer = (targetPath: string) => {
+    closeCart();
+    router.push(targetPath);
+  };
+
   const handleApplyCoupon = async (e: React.FormEvent, codeToApply?: string) => {
     if (e) e.preventDefault();
     setCouponError('');
@@ -71,6 +91,14 @@ export const CartDrawer: React.FC = () => {
       applyCoupon(result.code, result.discountAmount, {
         shippingOverride: result.shippingFeeOverride ?? null,
         giftLabel: result.giftDescription ?? null,
+        rule: result.discountType
+          ? {
+              discountType: result.discountType,
+              discountValue: result.discountValue || 0,
+              maxDiscount: result.maxDiscount ?? null,
+              minSpend: result.minSpend || 0,
+            }
+          : null,
       });
       setCouponSuccess(result.message);
       setInputCoupon('');
@@ -361,20 +389,20 @@ export const CartDrawer: React.FC = () => {
 
               {/* Checkout Action Buttons */}
               <div className="space-y-2 pt-2">
-                <Link
-                  href="/checkout"
-                  onClick={closeCart}
-                  className="w-full bg-[#a63b7e] hover:bg-[#872b64] text-white py-3.5 rounded-2xl font-extrabold text-sm shadow-xl shadow-pink-200 transition flex items-center justify-center gap-2"
+                <button
+                  type="button"
+                  onClick={() => handleNavigateFromDrawer('/checkout')}
+                  className="w-full bg-[#a63b7e] hover:bg-[#872b64] text-white py-3.5 rounded-2xl font-extrabold text-sm shadow-xl shadow-pink-200 transition flex items-center justify-center gap-2 cursor-pointer"
                 >
                   Proceed to Checkout <ArrowRight className="w-4 h-4" />
-                </Link>
-                <Link
-                  href="/cart"
-                  onClick={closeCart}
-                  className="w-full bg-gray-50 hover:bg-gray-100 text-gray-800 py-2.5 rounded-xl font-bold text-xs transition flex items-center justify-center"
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavigateFromDrawer('/cart')}
+                  className="w-full bg-gray-50 hover:bg-gray-100 text-gray-800 py-2.5 rounded-xl font-bold text-xs transition flex items-center justify-center cursor-pointer"
                 >
                   View Full Cart Page
-                </Link>
+                </button>
               </div>
 
               <div className="flex items-center justify-center gap-1.5 text-[10px] text-gray-500 pt-1">
