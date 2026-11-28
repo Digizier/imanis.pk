@@ -299,7 +299,9 @@ export default function EditProductPage() {
           is_clearance: formData.isClearance,
           is_bundle_offer: formData.isBundleOffer,
         })
-        .eq('id', productId);
+        .eq('id', productId)
+        .select('id')
+        .single();
 
       if (prodError) throw prodError;
 

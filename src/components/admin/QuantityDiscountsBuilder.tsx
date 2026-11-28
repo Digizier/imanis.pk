@@ -165,8 +165,15 @@ export default function QuantityDiscountsBuilder({
                         type="number"
                         min={2}
                         max={99}
-                        value={tier.quantity}
-                        onChange={(e) => updateTier(idx, { quantity: Math.max(2, Number(e.target.value) || 2) })}
+                        value={tier.quantity || ''}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          updateTier(idx, { quantity: raw === '' ? (0 as number) : Number(raw) });
+                        }}
+                        onBlur={(e) => {
+                          const val = Math.max(2, Math.min(99, Math.floor(Number(e.target.value) || 2)));
+                          updateTier(idx, { quantity: val });
+                        }}
                         className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-xs bg-white font-extrabold text-gray-900"
                       />
                     </div>
@@ -197,8 +204,14 @@ export default function QuantityDiscountsBuilder({
                         type="number"
                         min={0}
                         step={tier.discount_type === 'percentage' ? '0.5' : '1'}
-                        value={tier.discount_value}
-                        onChange={(e) => updateTier(idx, { discount_value: Math.max(0, Number(e.target.value) || 0) })}
+                        placeholder="0"
+                        value={tier.discount_value === 0 ? '' : tier.discount_value}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          updateTier(idx, {
+                            discount_value: raw === '' ? 0 : Math.max(0, Number(raw) || 0),
+                          });
+                        }}
                         className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg text-xs bg-white font-extrabold text-[#a63b7e]"
                       />
                     </div>

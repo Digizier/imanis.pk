@@ -34,7 +34,7 @@ export default async function StoreLayout({
       <PageLoader />
       <PopupManager />
       <Header categories={categories || []} collections={collections || []} />
-      <main className="flex-1">{children}</main>
+      <main className="flex-1 min-h-[85vh]">{children}</main>
       <Footer />
       <WhatsAppFloat />
     </div>

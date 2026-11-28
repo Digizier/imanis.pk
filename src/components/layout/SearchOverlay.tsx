@@ -34,12 +34,12 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose })
       setLoading(true);
       const { data } = await supabase
         .from('products')
-        .select('*')
+        .select('id, name, slug, main_image, regular_price, sale_price, brand')
         .or(`name.ilike.%${query}%,brand.ilike.%${query}%,tags.cs.{${query}}`)
         .eq('status', 'active')
         .limit(6);
       
-      setResults(data || []);
+      setResults(((data as Product[]) || []));
       setLoading(false);
     }, 300);
 

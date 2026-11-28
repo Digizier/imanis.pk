@@ -5,7 +5,6 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { X, ChevronRight, ChevronDown, Phone, Mail, MapPin, Tag, Percent, Sparkles, Shirt, Flame } from 'lucide-react';
 import { Category, Collection } from '@/types';
-import { supabase } from '@/lib/supabase/client';
 
 interface MobileDrawerProps {
   isOpen: boolean;
@@ -25,29 +24,12 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    setCategories(initialCategories);
+  }, [initialCategories]);
 
-    const loadData = async () => {
-      // Load Categories
-      const { data: catData } = await supabase
-        .from('categories')
-        .select('*')
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true })
-        .order('name', { ascending: true });
-      if (catData) setCategories(catData);
-
-      // Load Collections
-      const { data: colData } = await supabase
-        .from('collections')
-        .select('*')
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true });
-      if (colData) setCollections(colData);
-    };
-
-    loadData();
-  }, [isOpen]);
+  useEffect(() => {
+    setCollections(initialCollections);
+  }, [initialCollections]);
 
   if (!isOpen) return null;
 

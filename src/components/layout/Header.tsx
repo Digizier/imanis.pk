@@ -11,7 +11,6 @@ import { SearchOverlay } from './SearchOverlay';
 import { useCartStore } from '@/lib/store/cart';
 import { useWishlistStore } from '@/lib/store/wishlist';
 import { Category, Collection } from '@/types';
-import { supabase } from '@/lib/supabase/client';
 
 interface HeaderProps {
   categories?: Category[];
@@ -39,19 +38,8 @@ export const Header: React.FC<HeaderProps> = ({
   const totalCartCount = items.reduce((sum, item) => sum + item.quantity, 0);
 
   useEffect(() => {
-    const loadCategories = async () => {
-      const { data } = await supabase
-        .from('categories')
-        .select('*')
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true })
-        .order('name', { ascending: true });
-      if (data && data.length > 0) {
-        setCategories(data);
-      }
-    };
-    loadCategories();
-  }, []);
+    setCategories(initialCategories);
+  }, [initialCategories]);
 
   // Separate Main Categories & Sub-Categories
   const mainCategories = categories.filter((c) => !c.parent_id);
